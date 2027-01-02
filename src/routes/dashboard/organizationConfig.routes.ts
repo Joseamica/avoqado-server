@@ -24,7 +24,12 @@ import { canAssignRole, ROLE_HIERARCHY } from '../../lib/permissions'
 import { validateRequest } from '../../middlewares/validation'
 import { updateOrgTpvDefaultsSchema } from '../../schemas/dashboard/tpv.schema'
 import { PIN_ERROR_MESSAGE, motivoPinNuevoInvalido } from '../../schemas/common/pin.schema'
-import { MENSAJE_ES_DUENA, revisarCambioDeSucursales } from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
+import {
+  MENSAJE_ES_DUENA,
+  puestoAlDarle,
+  puestoSiBaja,
+  revisarCambioDeSucursales,
+} from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
 import { assertCanAddSeatsBulk, lockSeatCap } from '../../services/access/seatCap.service'
 
 const router = Router({ mergeParams: true })
@@ -872,6 +877,11 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
     const toAdd = validVenueIds.filter(id => !currentActiveIds.has(id))
     const toRemove = Array.from(currentActiveIds).filter(id => !requestedIds.has(id))
 
+    // Una tienda que nunca tuvo nace con el puesto de otra ficha suya: una activa o, si le quitaron todas, una apagada (es el que enseña
+    // «Usuarios»). La que ya tuvo vuelve con el suyo: `puestoAlDarle` (hz:52db422d:D4).
+    const rolNuevo = (currentAssignments.find(a => a.active) ?? currentAssignments[0])?.role ?? StaffRole.VIEWER
+    const puestoEn = (id: string) => puestoAlDarle(currentAssignments, id, rolNuevo)
+
     // ── Quién puede tocar a quién (ANTES de escribir) — las mismas reglas que la puerta de la sucursal ──
     // `orgTeamAccess` ya garantizó que actúa la dueña de ESTA org (o un superadmin real): ése es su nivel.
     const rechazo = await revisarCambioDeSucursales({
@@ -881,7 +891,7 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
       nivelDelActorEnSucursal: (await esSuperadminDeLaSesion(authContext)) ? ROLE_HIERARCHY.SUPERADMIN : ROLE_HIERARCHY.OWNER,
       filasDelObjetivo: currentAssignments,
       sucursalesPedidas: validVenueIds,
-      rolQueSeDa: currentAssignments.find(a => a.active)?.role || 'VIEWER', // el mismo que da el upsert de abajo
+      rolNuevo,
     })
     if (rechazo) return res.status(rechazo.status).json(rechazo.body)
 
@@ -924,10 +934,6 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
       }
     }
 
-    // Get the user's role from any existing assignment (use as default for new assignments)
-    const existingAssignment = currentAssignments.find(a => a.active)
-    const defaultRole = existingAssignment?.role || 'VIEWER'
-
     // Add new venue assignments.
     // 🔴 Una membresía NUEVA nace sin PIN, y una que se había quitado tampoco lo recupera:
     // al desasignar se hace `pin: null` para liberar el `@@unique([venueId, pin])`, y este
@@ -951,14 +957,17 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
               take: toAdd.length,
             })
             const ganan = toAdd.filter(id => !yaActivas.some(f => f.venueId === id))
-            if (defaultRole !== StaffRole.SUPERADMIN) await assertCanAddSeatsBulk(ganan, { db: tx })
+            await assertCanAddSeatsBulk(
+              ganan.filter(id => puestoEn(id) !== StaffRole.SUPERADMIN),
+              { db: tx },
+            )
             const escritas = []
             for (const addVenueId of toAdd) {
               escritas.push(
                 await tx.staffVenue.upsert({
                   where: { staffId_venueId: { staffId, venueId: addVenueId } },
-                  update: { active: true, role: defaultRole },
-                  create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
+                  update: { active: true, ...puestoSiBaja(currentAssignments, addVenueId, rolNuevo) },
+                  create: { staffId, venueId: addVenueId, role: puestoEn(addVenueId), active: true },
                   omit: { pin: false },
                 }),
               )
@@ -969,10 +978,12 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
           { etiqueta: 'org-team', timeout: 15_000 },
         )
     const addedWithoutPin: Array<{ venueId: string; venueName: string }> = []
+    const addedRoles: Array<{ venueId: string; venueName: string; role: StaffRole }> = [] // para que la pantalla diga con qué puesto quedó
     for (const [i, addVenueId] of toAdd.entries()) {
       const fila = filas[i]
       const venueName = orgVenues.find(v => v.id === addVenueId)?.name || addVenueId
-      if (!fila?.pin) {
+      addedRoles.push({ venueId: addVenueId, venueName, role: fila.role })
+      if (!fila.pin) {
         addedWithoutPin.push({ venueId: addVenueId, venueName })
       }
       logAction({
@@ -982,7 +993,7 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
         action: 'VENUE_ASSIGNED',
         entity: 'Staff',
         entityId: staffId,
-        data: { venueId: addVenueId, venueName, role: defaultRole },
+        data: { venueId: addVenueId, venueName, role: fila.role },
       })
     }
 
@@ -1014,6 +1025,7 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
       data: {
         added: toAdd.length,
         removed: toRemove.length,
+        addedRoles,
         addedWithoutPin,
         warning:
           addedWithoutPin.length > 0

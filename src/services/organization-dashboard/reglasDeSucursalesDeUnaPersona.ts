@@ -24,6 +24,7 @@
  *      (hz:0817eb11:D2). Primero se le cambia el puesto — 409. Ella misma sí puede: sabe que sigue entrando;
  *   6. no se le devuelven sucursales a quien está dado de baja (`Staff.active=false`); quitárselas sí — 409.
  */
+import { StaffRole } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { ROLE_HIERARCHY } from '../../lib/permissions'
 import { esDuenoDeEstaOrganizacionOSuperadmin } from '../access/duenoDeEstaOrganizacion'
@@ -39,6 +40,31 @@ const rechazo = (status: RechazoDeSucursales['status'], error: string, message: 
   body: { success: false, error, message },
 })
 
+type Ficha = { venueId: string; role: StaffRole; active: boolean }
+
+/**
+ * El puesto con que queda en una sucursal que se le da: el que su ficha de ahí ya guardaba, aunque esté apagada (quitarle la sucursal no se
+ * lo borra); `rolNuevo`, sólo si nunca tuvo ficha ahí. Antes se pisaba, y quitarle todas y devolvérselas la dejaba de «Sólo consulta»
+ * (hz:52db422d:D4).
+ *
+ * Nunca por encima del puesto más alto que tiene HOY en sus fichas activas: bajarla de puesto en una sucursal, o reinvitarla con menos, no
+ * toca sus fichas apagadas, y devolverle otra le regresaba el puesto de antes.
+ */
+export const puestoAlDarle = (filas: readonly Ficha[], venueId: string, rolNuevo: StaffRole): StaffRole => {
+  const guardado = filas.find(f => f.venueId === venueId)?.role
+  if (!guardado) return rolNuevo
+  const deHoy = filas.filter(f => f.active).map(f => f.role)
+  if (!deHoy.length) return guardado
+  const tope = deHoy.reduce((alto, r) => (ROLE_HIERARCHY[r] > ROLE_HIERARCHY[alto] ? r : alto))
+  return ROLE_HIERARCHY[guardado] > ROLE_HIERARCHY[tope] ? tope : guardado
+}
+
+/** El puesto que hay que escribir al prender una ficha que ya existía: sólo si baja. Si no, nada: se respeta el que le hayan cambiado a la vez. */
+export const puestoSiBaja = (filas: readonly Ficha[], venueId: string, rolNuevo: StaffRole): { role?: StaffRole } => {
+  const role = puestoAlDarle(filas, venueId, rolNuevo)
+  return filas.some(f => f.venueId === venueId && f.role !== role) ? { role } : {}
+}
+
 /** Mientras sea Propietario del negocio entra a todas sus sucursales: quitarle o apagarle una no le quita nada (hz:0817eb11:D2). */
 export const MENSAJE_ES_DUENA = 'Es Propietario del negocio y entra a todas sus sucursales. Primero cámbiale el rol.'
 
@@ -53,11 +79,11 @@ export async function revisarCambioDeSucursales(p: {
   /** El nivel del que actúa por su sucursal (p. ej. el rol que `checkPermission` resolvió en la sucursal de la petición). */
   nivelDelActorEnSucursal: number
   /** Las filas `StaffVenue` de la persona en las sucursales de la org, activas o apagadas. */
-  filasDelObjetivo: ReadonlyArray<{ venueId: string; role: string; active: boolean }>
+  filasDelObjetivo: readonly Ficha[]
   /** Las sucursales que quedarían, ya filtradas a las de la org. */
   sucursalesPedidas: readonly string[]
-  /** El rol con que la puerta da de alta las sucursales que se agregan. */
-  rolQueSeDa: string
+  /** El rol con que la puerta da de alta una sucursal que la persona nunca tuvo (ver `puestoAlDarle`). */
+  rolNuevo: StaffRole
 }): Promise<RechazoDeSucursales | null> {
   const { orgId, staffId, sesion } = p
 
@@ -89,8 +115,7 @@ export async function revisarCambioDeSucursales(p: {
     return rechazo(403, 'role_above', 'No puedes cambiar las sucursales de alguien con un rol mayor al tuyo.')
   }
 
-  const rolActivoEn = new Map(p.filasDelObjetivo.filter(f => f.active).map(f => [f.venueId, f.role]))
-  const activas = new Set(rolActivoEn.keys())
+  const activas = new Set(p.filasDelObjetivo.filter(f => f.active).map(f => f.venueId))
   const agrega = p.sucursalesPedidas.some(id => !activas.has(id))
 
   // La dueña de la org y el superadmin de verdad (aunque su token sea viejo: lo resolvió `checkPermission`) no pasan por 3b.
@@ -105,9 +130,9 @@ export async function revisarCambioDeSucursales(p: {
         })
       : []
     for (const ficha of fichasDelActor) {
-      const rolDelObjetivoAhi = rolActivoEn.get(ficha.venueId) ?? p.rolQueSeDa
+      const rolDelObjetivoAhi = puestoAlDarle(p.filasDelObjetivo, ficha.venueId, p.rolNuevo)
       const nivelAhi = ROLE_HIERARCHY[ficha.role as keyof typeof ROLE_HIERARCHY] ?? 0
-      const nivelDelObjetivoAhi = ROLE_HIERARCHY[rolDelObjetivoAhi as keyof typeof ROLE_HIERARCHY] ?? 0
+      const nivelDelObjetivoAhi = ROLE_HIERARCHY[rolDelObjetivoAhi] ?? 0
       if (nivelDelObjetivoAhi > nivelAhi) {
         return rechazo(
           403,
