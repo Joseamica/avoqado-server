@@ -84,7 +84,8 @@ export async function revisarCambioDeSucursales(p: {
     ...p.filasDelObjetivo.map(f => ROLE_HIERARCHY[f.role as keyof typeof ROLE_HIERARCHY] ?? 0),
     0,
   )
-  if (nivelDelObjetivo > nivelDelActor) {
+  // Consigo misma no se compara: bajada a gerente, su registro la protegería de ella misma (hz:4ee4657b:D3). La 4 y la 5 siguen abajo.
+  if (staffId !== sesion.userId && nivelDelObjetivo > nivelDelActor) {
     return rechazo(403, 'role_above', 'No puedes cambiar las sucursales de alguien con un rol mayor al tuyo.')
   }
 

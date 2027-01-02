@@ -218,6 +218,24 @@ describe('la bajan de puesto, con la sesión abierta', () => {
     expect(await quitarleNorte()).toMatchObject({ status: 403, body: { error: 'role_above' } })
   })
 
+  it('a Gerente puede quitarse a sí misma una sucursal, como cualquier gerente, pero no la última ni darse otra', async () => {
+    const { n, duena, admin } = await conAdministradora()
+    expect((await cambiar('role', n.orgId, duena, admin, { role: 'MANAGER' })).status).toBe(200)
+    const quedarseCon = (sucursalesPedidas: string[], activas = [n.centro, n.norte]) =>
+      revisarCambioDeSucursales({
+        orgId: n.orgId,
+        staffId: admin,
+        sesion: { userId: admin },
+        nivelDelActorEnSucursal: ROLE_HIERARCHY.MANAGER,
+        filasDelObjetivo: activas.map(venueId => ({ venueId, role: 'MANAGER', active: true })),
+        sucursalesPedidas,
+        rolQueSeDa: 'MANAGER',
+      })
+    expect(await quedarseCon([n.centro])).toBeNull()
+    expect(await quedarseCon([])).toMatchObject({ status: 409, body: { error: 'last_access' } })
+    expect(await quedarseCon([n.centro, n.norte], [n.centro])).toMatchObject({ status: 403, body: { error: 'self_assignment' } })
+  })
+
   it('🔴 en el equipo de cada sucursal: con ser Administradora en una le basta; en ninguna, se cierran', async () => {
     const { n, admin } = await conAdministradora()
     await updateTeamMember(n.centro, await fichaEn(admin, n.centro), { role: StaffRole.CASHIER })
