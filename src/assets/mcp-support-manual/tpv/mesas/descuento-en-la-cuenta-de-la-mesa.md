@@ -1,6 +1,6 @@
 ---
 title: Poner o quitar un descuento en la cuenta de una mesa en la terminal
-description: En el cobro de una mesa, aplica uno de los descuentos del negocio a toda la cuenta, o quita uno que ya tenga.
+description: En el cobro de una mesa, aplica un descuento del negocio o un cupón a la cuenta, o quita uno que ya tenga.
 product: tpv
 category: mesas
 task: descuento-en-la-cuenta-de-la-mesa
@@ -11,7 +11,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.8.1
 sourceRepo: avoqado-tpv
-sourceRef: cbac5959465fd53fb3300ed2be7b019f6a80e8b0
+sourceRef: 82b4f90350a735cc4edbf7f76de26bdc1bd46674
 deviceTested: 2026-12-08
 keywords:
   - el descuento fijo también rebajó el combo
@@ -44,6 +44,9 @@ keywords:
   - compra mínima
   - el cupón no sale en la lista
   - este descuento es de un cupón
+  - poner un cupón en la mesa
+  - dónde escribo el código del cupón
+  - no me sale el botón cupón
 ---
 
 ## Antes de empezar
@@ -55,18 +58,23 @@ Es en el cobro de la cuenta de una mesa (después de tocar *Cobrar*; en versione
 1. En la cuenta de la mesa, toca *Cobrar*.
 2. Toca *Descuento* (en versiones anteriores, *+ Agregar descuento*).
 3. En *Aplicar descuento* (en versiones anteriores, *Descuentos disponibles*), toca el descuento: se aplica y baja lo que queda por cobrar.
-4. Para quitar un descuento o un cargo por servicio, toca *Quitar* junto a él. Sale «¿Quitar el descuento?» (o «¿Quitar el cargo?») con su nombre e importe: toca *Quitar*, o *Cancelar* para dejarlo.
-5. Cobra como siempre.
+4. Si el cliente trae un cupón: en *Aplicar descuento* toca *Cupón*, escribe el código y toca *Aplicar cupón*.
+5. Para quitar un descuento, un cupón o un cargo por servicio, toca *Quitar* junto a él. Sale «¿Quitar el descuento?» (o «¿Quitar el cargo?») con su nombre e importe: toca *Quitar*, o *Cancelar* para dejarlo.
+6. Cobra como siempre.
 
 ## Problemas frecuentes
 
-- Si hay un descuento que no pusiste, como «Hora feliz · Café americano»: desde la versión 2.25.4, el que el dueño marcó para la caja se pone solo al agregar el producto. Antes de enviar la ronda se quita en *Por enviar*, junto al producto; ya enviado, aquí, con *Quitar* (paso 4).
+- Si hay un descuento que no pusiste, como «Hora feliz · Café americano»: desde la versión 2.25.4, el que el dueño marcó para la caja se pone solo al agregar el producto. Antes de enviar la ronda se quita en *Por enviar*, junto al producto; ya enviado, aquí, con *Quitar* (paso 5).
 - Una cortesía sólo la da quien tiene permiso de cortesías: sin él, sale en gris (o avisa al tocarla). Pídela a tu gerente.
 - Si diste de cortesía un producto que ya tenía descuento y te arrepientes, toca *Quitar* junto a la cortesía: vuelve a costar lo mismo que antes, con su descuento, aunque la promoción ya haya terminado. Los puntos y el premio de sellos no vuelven solos: al dar la cortesía se le regresaron al cliente, y se canjean otra vez.
 - Si dice «No hay descuentos disponibles para esta cuenta.», no hay descuentos activos que apliquen: se crean en el panel.
 - Si un descuento con *Compra mínima* no sale en la lista, la cuenta no llega al mínimo que el dueño le puso en el panel. El mínimo se mide con lo que queda por pagar: si la cuenta ya tiene otro descuento, cuenta lo que queda después de él, igual que en la tablet. Agrega productos o quita el otro descuento y vuelve a abrir la lista.
-- Un descuento que tiene un cupón activo no sale en la lista: se da sólo con su código, en *Cobrar › Cupón*. Si el cliente de la cuenta lo tiene asignado en su ficha y todavía le toca, sí sale y se toca como cualquiera.
-- Si al tocar un descuento sale «Este descuento es de un cupón: pide el código al cliente y ponlo en «Cupón».», ese descuento no se puso: es de un cupón y la lista estaba vieja (por ejemplo, le quitaron el cliente a la cuenta). En la cuenta de una mesa todavía no se teclea un cupón: cóbrala sin él.
+- Un descuento que tiene un cupón activo no sale en la lista: se da sólo con su código (paso 4). Si el cliente de la cuenta lo tiene asignado en su ficha y todavía le toca, sí sale y se toca como cualquiera.
+- Si al tocar un descuento sale «Este descuento es de un cupón: pide el código al cliente y ponlo en «Cupón».», ese descuento no se puso: es de un cupón y la lista estaba vieja (por ejemplo, le quitaron el cliente a la cuenta). Toca *Cupón* y escribe el código (paso 4).
+- Si en *Aplicar descuento* no ves el botón *Cupón*, la terminal tiene una versión anterior: actualízala o cobra la cuenta sin el cupón.
+- Si *Cupón* sale en gris, tu puesto no puede canjearlo: «Este cupón lo canjea alguien con permiso de cupones» o «Este descuento lo da alguien con permiso de descuentos».
+- Si el código no sirve, sale el motivo y la cuenta queda igual: revisa el código y las condiciones del cupón en el panel.
+- Si dice «No pudimos confirmar el cupón. Revisa la cuenta antes de volver a aplicarlo.», mira la cuenta: si el cupón no está, ponlo otra vez.
 - Si un descuento dice «Requiere autorización de gerente», sale apagado: desde la terminal no se aplica, ni con un gerente.
 - Si al tocar un descuento sale «Este descuento no aplica a esta cuenta», la cuenta se queda como estaba: no hay productos a los que le toque (por ejemplo, un descuento de pizzas en una mesa sin pizza), no llega a la compra mínima, no es su día u horario, o ya se acabaron sus usos. Revisa sus condiciones en el panel.
 - Si sale «Este descuento ya no está disponible», lo apagaron o lo borraron en el panel: al volver a tocar *Descuento* ya no aparece.
@@ -80,6 +88,7 @@ Es en el cobro de la cuenta de una mesa (después de tocar *Cobrar*; en versione
 
 ## Sin internet
 
+- Un cupón necesita internet: sin conexión, o con un cambio de esa cuenta por subir, no se manda ni se guarda, y la terminal lo dice.
 - Si la lista no alcanzó a cargar, dice «Sin conexión: la lista de descuentos necesita internet.». Si ya se había cargado antes en esa cuenta, sigue mostrando esos descuentos y se pueden tocar.
 - Si la lista se ve y no hay internet, un descuento de toda la cuenta dice «Sin conexión — descuento guardado; se sincronizará solo» y la terminal lo intenta poner sola cuando vuelve.
 - Una cortesía de toda la cuenta guardada sin internet regala sólo los productos que la terminal tenía a la vista al darla: si otra caja agregó algo a esa mesa mientras tanto, eso se cobra. En versiones anteriores también se regalaba.
