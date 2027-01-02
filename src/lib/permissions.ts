@@ -118,6 +118,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     // Encargos (escondida): sin casilla todavía, ver SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION
     'work-orders:read',
     'work-orders:manage',
+    'work-orders:collect',
   ],
 
   /**
@@ -330,6 +331,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     // Encargos (escondida): sin casilla todavía, ver SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION
     'work-orders:read',
     'work-orders:manage',
+    'work-orders:collect',
   ],
 
   /**
@@ -546,6 +548,9 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     // Encargos (escondida): sin casilla todavía, ver SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION
     'work-orders:read',
     'work-orders:manage',
+    'work-orders:collect',
+    'work-orders:refund',
+    'work-orders:credit',
     'work-orders:view-costs',
   ],
 
@@ -736,6 +741,9 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     // Encargos (escondida): sin casilla todavía, ver SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION
     'work-orders:read',
     'work-orders:manage',
+    'work-orders:collect',
+    'work-orders:refund',
+    'work-orders:credit',
     'work-orders:view-costs',
     'work-orders:configure',
   ],
@@ -935,6 +943,9 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     // Encargos (escondida): sin casilla todavía, ver SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION
     'work-orders:read',
     'work-orders:manage',
+    'work-orders:collect',
+    'work-orders:refund',
+    'work-orders:credit',
     'work-orders:view-costs',
     'work-orders:configure',
   ],
@@ -1201,6 +1212,9 @@ export const SIN_CASILLA_HASTA_QUE_EXISTA_LA_FUNCION = [
   'tpv:command:geofence',
   'work-orders:read',
   'work-orders:manage',
+  'work-orders:collect',
+  'work-orders:refund',
+  'work-orders:credit',
   'work-orders:view-costs',
   'work-orders:configure',
 ] as const

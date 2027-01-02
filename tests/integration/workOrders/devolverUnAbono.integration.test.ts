@@ -9,7 +9,7 @@ import { conEncargo } from '@/services/workOrders/candado'
 import { abrirCuentaEnTx } from '@/services/workOrders/cuenta'
 import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
 import prisma from '@/utils/prismaClient'
-import { alta, borrador, escenarioDeEncargos, pieza } from '../../__helpers__/encargos'
+import { DESDE_ENCARGOS, alta, borrador, escenarioDeEncargos, pieza } from '../../__helpers__/encargos'
 import { limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
@@ -65,9 +65,16 @@ describe('Encargos: un abono devuelto vuelve a deberse', () => {
     return prisma.payment.findFirstOrThrow({ where: { orderId, type: { not: 'REFUND' } }, orderBy: { createdAt: 'desc' } })
   }
   /** La pieza de $500. */
-  const porProducto = async (orderId: string, paymentId: string) => {
+  const porProducto = async (orderId: string, paymentId: string, desde: Partial<typeof DESDE_ENCARGOS> = DESDE_ENCARGOS) => {
     const { id: orderItemId } = await prisma.orderItem.findFirstOrThrow({ where: { orderId, total: 500 } })
-    return issueRefund({ venueId: v, paymentId, items: [{ orderItemId, quantity: 1 }], reason: 'RETURNED_GOODS', staffId })
+    return issueRefund({
+      ...desde,
+      venueId: v,
+      paymentId,
+      items: [{ orderItemId, quantity: 1 }],
+      reason: 'RETURNED_GOODS',
+      staffId,
+    })
   }
   const enLaTerminal = (paymentId: string) =>
     recordRefund(
@@ -128,7 +135,7 @@ describe('Encargos: un abono devuelto vuelve a deberse', () => {
     ['normal', normal],
   ])('una cuenta %s pagada completa no se reabre: se regresó una pieza, e Inicio sigue diciendo lo vendido', async (_, abrir) => {
     const orderId = await abrir()
-    await porProducto(orderId, (await pagar(orderId, 1500)).id)
+    await porProducto(orderId, (await pagar(orderId, 1500)).id, abrir === deEncargo ? DESDE_ENCARGOS : {})
     expect(await saldo(orderId)).toEqual({ pagado: 1500, falta: 0, estado: 'PAID' })
 
     const hoy = hoyDeNegocio(ZONA)
@@ -144,7 +151,7 @@ describe('Encargos: un abono devuelto vuelve a deberse', () => {
 
   it('una cuenta que no es de un encargo, por producto, sigue igual: se regresó el producto y no se vuelve a cobrar', async () => {
     const orderId = await normal()
-    await porProducto(orderId, (await pagar(orderId, 500)).id)
+    await porProducto(orderId, (await pagar(orderId, 500)).id, {})
     expect(await saldo(orderId)).toEqual({ pagado: 500, falta: 1000, estado: 'PARTIAL' })
   })
 })

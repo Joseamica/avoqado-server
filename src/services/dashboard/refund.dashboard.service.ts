@@ -33,6 +33,7 @@ import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada
 import { fijarSaldoReabiertoEnTx, subirVersionDeValesTrasCommit, type SaldoReabierto } from '@/services/shared/saldoReabiertoAlReembolsar'
 import type { FiscalCongelado } from '../fiscal/deliveryFiscalDelta'
 import { devolverConEfectivo, sePuedeEscogerComoDevolver, type DevolverEnDinero } from '../tpv/terminalRefundTarget'
+import { DE_QUE_ENCARGO, encargoDelCobro } from '../shared/cuentaDeEncargo'
 import { decidirDestinoDelReembolso, errorDeNoAdmitido, type PermisoDeReembolso } from '../shared/destinoDelReembolso'
 import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
 import { type Caja, cajaDelPago } from '../shared/cajaDelAparato'
@@ -57,11 +58,13 @@ import {
   ORDER_LOCK_WAIT_BUDGET,
   claimShiftForRefund,
   lockExistingOrderForPayment,
+  marcasDeLaCorreccion,
   recordRefundAuthorityReconciliation,
   recordPendingPaymentShiftReconciliation,
   refundAuthorityReassignmentWasRecorded,
   resolvePaymentShiftReconciliationEnabled,
 } from '../shared/paymentShiftClaim'
+import type { Correccion } from '../workOrders/dinero'
 import {
   acumuladoPersistido,
   ajustarRepartoAComponentesRestantes,
@@ -138,6 +141,15 @@ export interface DevolucionDelPaquete {
   bajoCandado: (tx: Prisma.TransactionClient, cobro: CobroBloqueado) => Promise<void>
 }
 
+/**
+ * `alTerminar` corre al final de la transacción de una devolución nueva. `reabrio`: lo devuelto vuelve a deberse. `correccion`: no salió dinero,
+ * el abono se anotó de más; se resta de la caja y del turno donde entró, nunca de los de hoy.
+ */
+export interface DevolucionDeEncargo {
+  alTerminar: (tx: TxConReintento, r: { refundPaymentId: string; reabrio: boolean }) => Promise<void>
+  correccion?: Correccion
+}
+
 export interface IssueRefundInput {
   /**
    * Máquina de efectivo (Codex r2, familia B): el permiso que concedió la autorización de ESTA entrada (`permisoDeReembolsoSegunElCobro`
@@ -208,6 +220,8 @@ export interface IssueRefundInput {
   excludeCardRefundId?: string
   /** hz:433063d4:D18: sólo lo arma la puerta del paquete (ver `DevolucionDelPaquete`). */
   paquete?: DevolucionDelPaquete
+  /** Sólo Encargos (`regresarDinero`). Trae funciones a propósito: un cuerpo HTTP nunca las trae (como `paquete`). */
+  encargo?: DevolucionDeEncargo
   /** hz:866db0a4:D5: sólo lo pone `ensayarReembolso`: corre completo, con todas sus reglas, y deshace la transacción al final. */
   ensayo?: true
 }
@@ -1026,6 +1040,8 @@ interface WriteRefundBase {
    * la llegada, que ninguna otra entrada devuelve: el dinero no sale, se queda en la reserva (su cancelación lo devuelve como hoy).
    */
   viaReserva?: boolean
+  /** Encargos, «Lo anoté mal» de más (lo baja `issueRefund`). */
+  correccion?: Correccion
 }
 
 /**
@@ -1251,6 +1267,7 @@ export async function writeRefundInTx(
     forcePendingReason: sinClasificar ? ('UNCLASSIFIED_REFUND_COMPONENT_HISTORY' as const) : undefined,
     // `INHERIT_ORIGINAL`: el turno del cobro original, sin reclamar ni descontar ninguno.
     inherit: input.shift === 'INHERIT_ORIGINAL' ? { shiftId: original.shiftId } : undefined,
+    delCobro: input.correccion,
     pagoOriginalId: original.id,
   })
   const shiftId = shiftClaim.shiftId
@@ -1284,11 +1301,18 @@ export async function writeRefundInTx(
   const caja = await prepararCajaDelCobro(tx, input.venueId, { pagoOriginalId: original.id, clientCreatedAt: null })
   // hz:de3ca3e4:D1 (v12.1 B2): la gaveta abierta de su caja AL GUARDAR, o NINGUNA (= regla de hoy, con su venta).
   const cajaAlGuardar = await marcaDeLaCajaAlGuardar(tx, input.venueId, caja)
+  // La de una corrección, si entró a una, es la de su abono: el corte de hoy adoptaría la que diga `cajaAlGuardar`.
+  const posRawData = input.correccion
+    ? {
+        ...(input.correccion.sesionId ? {} : cajaAlGuardar),
+        ...(await marcasDeLaCorreccion(tx, input.venueId, input.correccion, shiftId, id => ({ cajaAlGuardar: id }))),
+      }
+    : cajaAlGuardar
   const refundPayment = await tx.payment.create({
     data: {
       venueId: input.venueId,
       createdAt: input.createdAt,
-      posRawData: cajaAlGuardar,
+      posRawData,
       orderId: original.orderId,
       shiftId: shiftId || undefined,
       processedById: input.staffId || undefined,
@@ -1402,6 +1426,7 @@ export async function writeRefundInTx(
         ...(input.refundGroup ? { refundGroup: { ...input.refundGroup } } : {}),
         // hz:433063d4:D18: la marca de los asientos de la puerta (la lee `devolucionesDelFolio[].deLaPuerta`). Sólo estos dos la ponen.
         ...(input.paquete ? { dePaquete: 'PUERTA' } : input.dePuerta ? { dePaquete: 'POR_FUERA' } : {}),
+        ...(input.correccion ? { correccion: true, before: input.correccion.before, after: input.correccion.after } : {}),
         // Sólo `true` cuando el decremento inline realmente ganó el claim. El backfill
         // exige además `shiftId`, así que un pendiente sin turno no puede atribuirse dos veces.
         // Con `INHERIT_ORIGINAL` y turno heredado también es `true`: así el backfill jamás
@@ -1502,6 +1527,8 @@ export async function writeRefundInTx(
         amount: centsToNumber(refundCents),
         amountCents: refundCents,
         reason: input.reason,
+        // Encargos, «Lo anoté mal»: el reverso de la comisión de importe fijo la lee de aquí, sin otra consulta.
+        ...(input.correccion ? { correccion: true } : {}),
         at: new Date().toISOString(),
       },
     ],
@@ -1785,6 +1812,8 @@ export async function devolverUnCobroEnTx(
   const chain = esCreditoDeCambio
     ? await chainRefundSemanticsInTx(tx, input.venueId, cobro.original.id, input.aSaldoAFavor ? 'STORE_CREDIT' : undefined)
     : null
+  const { orderId } = originalOrder
+  const cuenta = orderId ? await tx.order.findFirst({ where: { id: orderId, venueId: input.venueId }, select: DE_QUE_ENCARGO }) : null
   // D5 (Codex servidor r3 #12): lo que esta entrada no admite se contesta con LA decisión que usó la autorización (mismo 400, mismo
   // código y a dónde ir), con el medio tal como llegó y antes de cualquier otro rechazo de la cadena. Lo admitido lo decide el
   // escritor (`writeRefundInTx`) con su propia llamada.
@@ -1799,6 +1828,8 @@ export async function devolverUnCobroEnTx(
     medio: input.aSaldoAFavor ? 'STORE_CREDIT' : input.refundMethod,
     esCreditoDeCambio,
     esPagadoEnLinea: isReservationPrepaymentTenderKind(cobro.original.tenderSystemKind),
+    esDeEncargo: encargoDelCobro(cuenta).workOrder?.folio,
+    viaEncargo: typeof input.encargo?.alTerminar === 'function',
   })
   if (!decision.admitido) throw errorDeNoAdmitido(decision)
   if (chain?.kind === 'BLOCKED') throw chain.error
@@ -2110,6 +2141,7 @@ export async function devolverUnCobroEnTx(
     provenance: 'MANUAL',
     bloqueado: cobro,
     ...(input.paquete ? { paquete: input.paquete } : {}),
+    correccion: input.encargo?.correccion,
     ...(parte ? { refundGroup: parte.refundGroup } : {}),
     ...(input.platformFeeRefundCents !== undefined ? { platformFeeRefundCents: input.platformFeeRefundCents } : {}),
     // Con saldo a favor el destino ya está dicho: la venta de la máquina «sin escoger» no se vuelve efectivo del cajón.
@@ -2157,6 +2189,8 @@ export async function devolverUnCobroEnTx(
           articulos: refundedItems,
           reponerIds: new Set(input.restockItemIds ?? []),
         })
+
+  if (!replay) await input.encargo?.alTerminar(tx, { refundPaymentId, reabrio: !!saldoReabierto?.reopenedAmount.greaterThan(0) })
 
   if (input.ensayo) throw new EnsayoTerminado(refundCents)
   return {

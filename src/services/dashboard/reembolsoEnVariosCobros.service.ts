@@ -21,6 +21,8 @@ import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '../shared/p
 import { aCentavos } from '../shared/repartoDescuento'
 import { cajaDelCobroDeLaPeticion } from '../shared/cajaDelCobro'
 import { cajaParaDevolverEnTx } from '../shared/cashDrawerPosting'
+import { DE_QUE_ENCARGO, encargoDelCobro } from '../shared/cuentaDeEncargo'
+import { decidirDestinoDelReembolso, errorDeNoAdmitido } from '../shared/destinoDelReembolso'
 import { cubrirRenglones, piezasQueSirven, repartirDevolucion, type ParteDeLaDevolucion } from '../shared/repartirDevolucion'
 import { esVentaCerrada } from '../shared/orderBalance'
 import { nombreDelPago } from '../shared/nombreDelPago'
@@ -280,10 +282,22 @@ async function repartirEnTx(
   return { ...base, parts }
 }
 
-const cuentaDelCobro = async (venueId: string, paymentId: string): Promise<string> => {
-  const cobro = await prisma.payment.findFirst({ where: { id: paymentId, venueId }, select: { orderId: true } })
+/** La cuenta de un cobro. La de un encargo se devuelve en Encargos: se dice antes de repartir, que en una que debe contestaría otra cosa. */
+const cuentaDelCobro = async (venueId: string, paymentId: string, aSaldo: boolean): Promise<string> => {
+  const cobro = await prisma.payment.findFirst({
+    where: { id: paymentId, venueId },
+    select: { orderId: true, order: { select: DE_QUE_ENCARGO } },
+  })
   if (!cobro) throw new NotFoundError('Payment not found')
   if (!cobro.orderId) throw new BadRequestError('Original payment is missing an associated order')
+  const destino = decidirDestinoDelReembolso({
+    entrada: 'PANEL', // ninguna de la terminal llega aquí
+    origen: 'ORDINARIO',
+    medio: aSaldo ? 'STORE_CREDIT' : undefined,
+    esCreditoDeCambio: false,
+    esDeEncargo: encargoDelCobro(cobro.order).workOrder?.folio,
+  })
+  if (!destino.admitido) throw errorDeNoAdmitido(destino)
   return cobro.orderId
 }
 
@@ -300,7 +314,7 @@ export async function previewRefund(p: {
   toStoreCredit?: boolean
   covers?: string[]
 }): Promise<VistaPreviaDelReembolso> {
-  const orderId = await cuentaDelCobro(p.venueId, p.paymentId)
+  const orderId = await cuentaDelCobro(p.venueId, p.paymentId, p.toStoreCredit === true)
   const {
     cobros,
     refundedItems: _renglones,
@@ -359,7 +373,7 @@ export async function refundPayment({ parts, covers = [], ...input }: RefundPaym
     permisoConcedido: undefined,
     staffId: undefined, // quien confirma lo que se quedó sin respuesta puede ser otra persona (issueRefund)
   })
-  const orderId = await cuentaDelCobro(input.venueId, input.paymentId)
+  const orderId = await cuentaDelCobro(input.venueId, input.paymentId, input.aSaldoAFavor !== undefined)
 
   /** El reenvío contesta lo que ya se escribió, venga de donde venga la primera fila. */
   const yaHecho = async (db: Pick<Prisma.TransactionClient, 'payment'>): Promise<RefundPaymentResult | null> => {

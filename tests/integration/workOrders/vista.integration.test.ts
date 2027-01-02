@@ -86,9 +86,11 @@ describe('Encargos: la ficha', () => {
       cancelledAt: null,
       cancelReason: null,
       costsVisible: true,
+      actions: ['CANCEL'],
     })
     // `toEqual` perdona un `undefined`: así se ve que de verdad no va.
     expect(ficha.draft!.pieces[0]).not.toHaveProperty('costs')
+    for (const sinAprobar of ['receivedBefore', 'money']) expect(ficha).not.toHaveProperty(sinAprobar)
   })
 
   it('dice si quien la abre ve los costos, tenga o no el encargo', async () => {

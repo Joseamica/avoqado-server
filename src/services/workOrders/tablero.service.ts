@@ -7,6 +7,7 @@ import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError
 import prisma from '@/utils/prismaClient'
 import { ajustesParaEscribir, etapasVivas } from './ajustes.service'
 import { anotarPaso, conEncargo, versionesDe, type Actor } from './candado'
+import { saldosDe } from './cuenta'
 import { CAMBIO_PENDIENTE, CUANDO, ENCARGOS, ENTREGA, VIVA } from './lista.service'
 import { diaDe, diaDeLaFecha, folioDeEncargo } from './reglas'
 import type { ColumnaDelTablero, FichaVista, TarjetaDelTablero } from './tipos'
@@ -15,7 +16,7 @@ import { fichaDe } from './vista'
 const POR_COLUMNA = 20
 const TOPE = 50
 
-type Fila = Omit<TarjetaDelTablero, 'folio' | 'promisedOn'> & {
+type Fila = Omit<TarjetaDelTablero, 'folio' | 'promisedOn' | 'depositMissing'> & {
   columna: string
   lugar: number
   total: number
@@ -48,17 +49,24 @@ async function leer(venueId: string, vivas: string[], page: number, pageSize: nu
     ) p LEFT JOIN "WorkOrderStage" s ON s.id = n."stageId"
     WHERE n.lugar = 1 OR (n.lugar > ${desde} AND n.lugar <= ${desde + pageSize}) ORDER BY n.columna, n.lugar`
 
+  const aprobados = filas.filter(f => f.columna !== 'quoted' && f.lugar > desde).map(f => f.workOrderId)
+  const saldos = await saldosDe(prisma, venueId, [...new Set(aprobados)])
+
   return (key: string): { total: number; cards: TarjetaDelTablero[] } => {
     const suyas = filas.filter(f => f.columna === key)
     return {
       total: suyas[0]?.total ?? 0,
       cards: suyas
         .filter(f => f.lugar > desde)
-        .map(({ columna: _c, lugar: _l, total: _t, number, promisedOn, ...f }) => ({
-          ...f,
-          folio: folioDeEncargo(number),
-          promisedOn: promisedOn && diaDeLaFecha(promisedOn),
-        })),
+        .map(({ columna: _c, lugar: _l, total: _t, number, promisedOn, ...f }) => {
+          const saldo = saldos.get(f.workOrderId)
+          return {
+            ...f,
+            folio: folioDeEncargo(number),
+            promisedOn: promisedOn && diaDeLaFecha(promisedOn),
+            ...(saldo && { depositMissing: saldo.anticipoQueFalta.greaterThan(0) }),
+          }
+        }),
     }
   }
 }

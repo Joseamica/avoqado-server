@@ -165,6 +165,7 @@ function esperarMembresiaCanonica(args: any) {
         AND: [
           { posRawData: { path: ['ventaDeTurnoCerrado'], equals: Prisma.AnyNull } },
           { posRawData: { path: ['cajaDeLaVentaCerrada'], equals: Prisma.AnyNull } },
+          { posRawData: { path: ['sinTurnoAProposito'], equals: Prisma.AnyNull } },
         ],
       },
     ],

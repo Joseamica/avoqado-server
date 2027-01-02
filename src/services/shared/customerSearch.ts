@@ -244,10 +244,11 @@ export function sqlDeConteoDeClientes(venueId: string, busqueda: CustomerSearch,
  * y sumar en JavaScript: el tope de 100 clientes no topaba esas filas. La regla es la MISMA del `include` de antes y del filtro
  * «con saldo pendiente» (`sqlDeFiltrosDeClientes`): pendiente o parcial, saldo > 0, sin cuentas canceladas ni borradas, y no un cobro del momento que falló (`porCobrar.ts`). El
  * negocio va por el cliente (los ids ya salen de una consulta del negocio: no cambia ningún valor). La suma es EXACTA
- * (decimal de Postgres), sin el ruido de flotante de sumar en JavaScript.
+ * (decimal de Postgres), sin el ruido de flotante de sumar en JavaScript. `encargos` y `enEncargos`: cuáles de ésas son de un encargo.
  */
 export function sqlDeSaldosPendientesDeClientes(venueId: string, customerIds: readonly string[]): Prisma.Sql {
-  return Prisma.sql`SELECT oc."customerId" AS "customerId", COUNT(*)::int AS "pendientes", COALESCE(SUM(o."remainingBalance"), 0) AS "saldo"
+  return Prisma.sql`SELECT oc."customerId" AS "customerId", COUNT(*)::int AS "pendientes", COALESCE(SUM(o."remainingBalance"), 0) AS "saldo",
+      COUNT(o."workOrderId")::int AS "encargos", COALESCE(SUM(o."remainingBalance") FILTER (WHERE o."workOrderId" IS NOT NULL), 0) AS "enEncargos"
     FROM "OrderCustomer" oc JOIN "Order" o ON o."id" = oc."orderId"
     JOIN "Customer" c ON c."id" = oc."customerId" AND c."venueId" = ${venueId}
     WHERE oc."customerId" IN (${Prisma.join([...customerIds])}) AND o."paymentStatus" IN ('PENDING', 'PARTIAL') AND o."remainingBalance" > 0 AND o."status" NOT IN ('CANCELLED', 'DELETED') AND ${SQL_NO_ES_COBRO_DEL_MOMENTO}

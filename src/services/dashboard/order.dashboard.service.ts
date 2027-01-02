@@ -48,7 +48,7 @@ import {
 // misma que usan los cuatro canales de cobro, para que la pantalla no pueda
 // contradecir al saldo persistido.
 import { summarizeRefunds } from '../shared/orderBalance'
-import { exigirQueNoSeaDeEncargo, YA_ES_VENTA } from '../shared/cuentaDeEncargo'
+import { exigirQueNoSeaDeEncargo, marcadaAntesDePagarse, YA_ES_VENTA } from '../shared/cuentaDeEncargo'
 import { sinReversoDelAnticipo } from '../reservation/reservationPrepaymentPredicates'
 import { ORDEN_RECIBO_CANONICO } from '../shared/reciboCanonico'
 import {
@@ -377,6 +377,19 @@ const FACTURAS_DEL_EXPORTE = {
   select: { ...CAMPOS_DE_LA_REGLA, serie: true, folio: true, uuid: true },
 } satisfies Prisma.Order$cfdisArgs
 
+/** A la que se marcó «Ya la facturó tu contador» antes de pagarse, lo que se cobró menos lo devuelto (`queDiceLaMarca`). A las demás, nada. */
+async function conLoQueQuedo<F extends Pick<Order, 'id' | 'createdAt' | 'invoicedOutsideAt'>>(
+  filas: Promise<F[]>,
+): Promise<Array<F & { quedoCents?: number }>> {
+  const lista = await filas
+  const marcadas = lista.filter(marcadaAntesDePagarse).map(o => o.id)
+  if (!marcadas.length) return lista
+  const where = { orderId: { in: marcadas }, status: 'COMPLETED' as const }
+  const sumas = await prisma.payment.groupBy({ by: ['orderId'], where, _sum: { amount: true } })
+  const quedo = new Map(sumas.map(s => [s.orderId, Math.round(Number(s._sum.amount) * 100)]))
+  return lista.map(o => (marcadas.includes(o.id) ? { ...o, quedoCents: quedo.get(o.id) ?? 0 } : o))
+}
+
 /**
  * Fetch all matching orders for export (caller caps the result with `limit`).
  */
@@ -395,7 +408,7 @@ export async function fetchOrdersForExport(venueId: string, filters: OrderFilter
     orderBy: { createdAt: 'desc' },
     take: limit,
   })
-  return conZona(venueId, filas)
+  return conZona(venueId, conLoQueQuedo(filas))
 }
 
 /** Cuenta lo que el exporte en segundo plano va a recorrer: mismo filtro que el GET viejo, más el corte de la petición. */
@@ -425,7 +438,7 @@ export async function fetchOrdersExportPage(
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: limit,
   })
-  return conZona(venueId, filas)
+  return conZona(venueId, conLoQueQuedo(filas))
 }
 
 /**

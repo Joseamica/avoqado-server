@@ -651,9 +651,14 @@
   "services/shared/automaticosDelGrupoTx.ts#moverLoEnviadoAlClienteEnTx": {
     "clase": "EDITOR"
   },
-  "services/workOrders/cuenta.ts#abrirCuentaEnTx": {
+  "services/workOrders/cuenta.ts#crearCuenta": {
     "clase": "EXCEPCION",
     "categoria": "CREA_CUENTA",
-    "motivo": "Sólo escribe la cuenta nueva de un encargo en su misma transacción; si ya hay una sin cerrar la devuelve sin tocarla."
+    "motivo": "Sólo escribe la cuenta nueva de un encargo (la principal o un Adicional), en su misma transacción."
+  },
+  "services/workOrders/contenido.ts#reescribirCuentaEnTx": {
+    "clase": "EXCEPCION",
+    "categoria": "PLATAFORMA",
+    "motivo": "La cuenta de un encargo nunca llega a CANCELLED: lo niega la base (`cuentaDeEncargoGuard`). Ésta rechaza con 409 la que ya se cerró, PAID o REFUNDED, leída con la cuenta tomada por `conEncargo`."
   }
 }

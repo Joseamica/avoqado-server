@@ -9,6 +9,7 @@ import {
 } from '@/services/shared/customerSearch'
 import prisma from '@/utils/prismaClient'
 import { addCivilDays } from '@/utils/venueDateKeys'
+import { saldosDe } from './cuenta'
 import { diaDe, diaDeLaFecha, folioDeEncargo } from './reglas'
 import type { CuandoDeEntrega, ListaVista, VistaDeLista } from './tipos'
 
@@ -43,6 +44,13 @@ export const CUANDO = (hoy: string, falta: Prisma.Sql) =>
 
 /** Al encargo entero le falta algo si le queda una pieza viva sin terminar. */
 const FALTA_ALGO = Prisma.sql`EXISTS (SELECT 1 FROM "WorkOrderItem" i WHERE i."workOrderId" = w.id AND i."readyAt" IS NULL AND ${VIVA})`
+
+/**
+ * Su cuenta (`o`) sin cerrar, si todavía debe: la misma condición que `SIN_CERRAR`. El saldo guardado es el de `computeOrderBalance`, que lo
+ * escribe en cada movimiento; por eso sumarlo aquí da lo mismo que sumar los renglones.
+ */
+const POR_COBRAR = Prisma.sql`FROM "Order" o WHERE o."workOrderId" = w.id AND o."paymentStatus" NOT IN ('PAID', 'REFUNDED')
+  AND o.status <> 'CANCELLED' AND o."remainingBalance" > 0`
 
 /** La tabla cuesta mucho más que `lower`: sólo pasa por ella lo que trae algo fuera de ASCII. */
 const plegada = (columna: Prisma.Sql) => Prisma.sql`
@@ -115,6 +123,7 @@ export async function listarEncargos(
     today: SE_ENTREGA_HOY(hoy),
     tomorrow: Prisma.sql`w.status = 'ACCEPTED' AND w."promisedOn" = ${manana}::date`,
     overdue: VA_TARDE(hoy, FALTA_ALGO),
+    owed: Prisma.sql`w.status = 'DELIVERED' AND EXISTS (SELECT 1 ${POR_COBRAR})`,
     quoted: Prisma.sql`w.status = 'QUOTED'`,
     cancelled: Prisma.sql`w.status = 'CANCELLED'`,
     all: Prisma.sql`true`,
@@ -126,6 +135,9 @@ export async function listarEncargos(
   const filtro = Prisma.sql`w."venueId" = ${venueId} AND ${vista[view]} AND ${etapa} AND ${busqueda(q, sinContacto)}`
 
   const desde = (page - 1) * porPagina
+  const porCobrar = view === 'owed'
+  const debe = porCobrar ? Prisma.sql`(SELECT sum(o."remainingBalance") ${POR_COBRAR})` : Prisma.sql`NULL::numeric`
+  const orden = porCobrar ? Prisma.sql`e."creditDueOn"` : Prisma.sql`e."promisedOn"`
 
   const [filas, [counts]] = await Promise.all([
     // El primer renglón viene siempre: trae el total aunque la página pedida esté vacía.
@@ -146,13 +158,15 @@ export async function listarEncargos(
         pieces: number
         ready: number
         when: CuandoDeEntrega
+        debenTodos: Prisma.Decimal | null
       }[]
     >`
       SELECT n.*, t.* FROM (
-        SELECT e.*, row_number() OVER (ORDER BY e."promisedOn" NULLS LAST, e.number DESC, e.id)::int AS lugar, count(*) OVER ()::int AS hallados
+        SELECT e.*, row_number() OVER (ORDER BY ${orden} NULLS LAST, e.number DESC, e.id)::int AS lugar, count(*) OVER ()::int AS hallados,
+          sum(e.debe) OVER () AS "debenTodos"
         FROM (
           SELECT w.id, w.number, w.status, w."customerName", w."createdAt", v.id AS "quoteId", v.total, ${ENTREGA}, ${CAMBIO_PENDIENTE},
-            ${CUANDO(hoy, FALTA_ALGO)}
+            ${CUANDO(hoy, FALTA_ALGO)}, w."creditDueOn", ${debe} AS debe
           FROM ${ENCARGOS} WHERE ${filtro}
         ) e
       ) n CROSS JOIN LATERAL (
@@ -163,14 +177,22 @@ export async function listarEncargos(
     // Los de toda la sucursal, sin filtros: son los números de los botones.
     prisma.$queryRaw<ListaVista['counts'][]>`
       SELECT count(*) FILTER (WHERE ${vista.today})::int AS today, count(*) FILTER (WHERE ${vista.tomorrow})::int AS tomorrow,
-             count(*) FILTER (WHERE ${vista.overdue})::int AS overdue
+             count(*) FILTER (WHERE ${vista.overdue})::int AS overdue,
+             (SELECT count(*)::int FROM "WorkOrder" w WHERE w."venueId" = ${venueId} AND ${vista.owed}) AS owed
       FROM "WorkOrder" w WHERE w."venueId" = ${venueId} AND w.status = 'ACCEPTED' AND w."promisedOn" <= ${manana}::date`,
   ])
 
+  const deLaPagina = filas.filter(f => f.lugar > desde)
+  const saldos = await saldosDe(
+    prisma,
+    venueId,
+    deLaPagina.filter(f => f.status !== 'QUOTED').map(f => f.id),
+  )
+
   return {
-    items: filas
-      .filter(f => f.lugar > desde)
-      .map(f => ({
+    items: deLaPagina.map(f => {
+      const saldo = saldos.get(f.id)
+      return {
         id: f.id,
         folio: folioDeEncargo(f.number),
         status: f.status,
@@ -184,10 +206,13 @@ export async function listarEncargos(
         changePending: f.changePending,
         createdAt: f.createdAt.toISOString(),
         when: f.when,
-      })),
+        ...(saldo && { remaining: saldo.falta.toNumber(), dueOn: saldo.vence, depositMissing: saldo.anticipoQueFalta.greaterThan(0) }),
+      }
+    }),
     total: filas[0]?.hallados ?? 0,
     page,
     pageSize: porPagina,
     counts,
+    ...(porCobrar && { owedTotal: filas[0]?.debenTodos?.toNumber() ?? 0 }),
   }
 }

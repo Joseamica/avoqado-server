@@ -81,14 +81,15 @@ describe('Encargos: la lista', () => {
       total: 1,
       page: 1,
       pageSize: 50,
-      counts: { today: 0, tomorrow: 0, overdue: 0 },
+      counts: { today: 0, tomorrow: 0, overdue: 0, owed: 0 },
     })
     expect((await lista()).items[0]).not.toHaveProperty('costsVisible') // eso es de la ficha
 
     await aprobar(id)
     const [listo] = await prisma.workOrderItem.findMany({ where: { workOrderId: id, title: 'Dije' }, take: 1 })
     await prisma.workOrderItem.update({ where: { id: listo.id }, data: { readyAt: new Date() } })
-    expect((await lista()).items).toEqual([{ ...cotizado, status: 'ACCEPTED', ready: 1 }])
+    const dinero = { remaining: 200, dueOn: null, depositMissing: false }
+    expect((await lista()).items).toEqual([{ ...cotizado, status: 'ACCEPTED', ready: 1, ...dinero }])
   })
 
   describe('hoy, mañana y atrasados', () => {
@@ -109,19 +110,19 @@ describe('Encargos: la lista', () => {
         ['2026-12-28'],
         ['2026-12-29'],
         ['2026-12-30'],
-        { overdue: 1, today: 1, tomorrow: 1 },
+        { overdue: 1, today: 1, tomorrow: 1, owed: 0 },
       ])
       expect(await queSale('America/Mexico_City')).toEqual([
         ['2026-12-28', '2026-12-29'],
         ['2026-12-30'],
         ['2026-12-31'],
-        { overdue: 2, today: 1, tomorrow: 1 },
+        { overdue: 2, today: 1, tomorrow: 1, owed: 0 },
       ])
       expect(await queSale('Pacific/Kiritimati')).toEqual([
         ['2026-12-28', '2026-12-29', '2026-12-30'],
         ['2026-12-31'],
         ['2027-01-01'],
-        { overdue: 3, today: 1, tomorrow: 1 },
+        { overdue: 3, today: 1, tomorrow: 1, owed: 0 },
       ])
     })
 
@@ -138,7 +139,7 @@ describe('Encargos: la lista', () => {
       await cancelarlo(await aprobado({ promisedOn: '2026-01-01' }))
       expect(await lista({ view: 'cancelled', q: 'nada' })).toMatchObject({ items: [], total: 0, counts: { overdue: 1 } })
       await mover(id, null)
-      expect((await lista()).counts).toEqual({ today: 0, tomorrow: 0, overdue: 0 })
+      expect((await lista()).counts).toEqual({ today: 0, tomorrow: 0, overdue: 0, owed: 0 })
     })
   })
 

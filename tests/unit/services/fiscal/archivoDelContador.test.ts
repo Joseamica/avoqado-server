@@ -99,9 +99,37 @@ describe('El archivo del contador: qué pasa con cada venta', () => {
     expect(clasificarVenta(venta({ porFuera: true, globales: [factura({ serie: 'G' })] }))).toMatchObject({ estado: 'EN_GLOBAL' })
   })
 
+  it('la que se marcó antes de pagarse completa se revisa: su factura pudo ser sólo del anticipo', () => {
+    const marcada = { porFuera: true, marcadaAntes: true }
+    const por = (importe: string) =>
+      `Ya la facturó tu contador, pero se marcó antes de pagarse completa: revisa que su factura sea por ${importe}.`
+    const motivo = por('$116.00')
+    const nada =
+      'Ya la facturó tu contador, pero se marcó antes de pagarse completa y después se devolvió todo: revisa si hay que cancelar su factura.'
+    for (const [devueltoCents, dice] of [
+      [0, motivo],
+      [1600, por('$100.00')],
+      [11600, nada],
+    ] as const)
+      expect(clasificarVenta(venta({ ...marcada, devueltoCents }))).toEqual({ estado: 'REVISAR', iva: [], motivo: dice })
+    expect(clasificarVenta(venta({ ...marcada, pertenencia: 'DOS_RFC' })).motivo).toBe(`${motivo} ${MOTIVOS_DEL_CONTADOR.DOS_RFC}`)
+    expect(clasificarVenta(venta({ ...marcada, individuales: [factura()] })).estado).toBe('FACTURADA')
+  })
+
   it('con varios RFC, lo que no se sabe de cuál es se revisa', () => {
     expect(clasificarVenta(venta({ pertenencia: 'SIN_RFC' }))).toMatchObject({ estado: 'REVISAR', motivo: MOTIVOS_DEL_CONTADOR.SIN_RFC })
     expect(clasificarVenta(venta({ pertenencia: 'DOS_RFC' }))).toMatchObject({ estado: 'REVISAR', motivo: MOTIVOS_DEL_CONTADOR.DOS_RFC })
+  })
+
+  it('con varios RFC, la que el contador ya facturó tampoco sale facturada en el archivo de cada uno: se revisa', () => {
+    for (const pertenencia of ['SIN_RFC', 'DOS_RFC'] as const)
+      for (const devueltoCents of [0, 11600])
+        expect(clasificarVenta(venta({ porFuera: true, pertenencia, devueltoCents }))).toEqual({
+          estado: 'REVISAR',
+          iva: [],
+          motivo: `Ya la facturó tu contador. ${MOTIVOS_DEL_CONTADOR[pertenencia]}`,
+        })
+    expect(clasificarVenta(venta({ porFuera: true, pertenencia: 'DOS_RFC', individuales: [factura()] })).estado).toBe('FACTURADA')
   })
 
   it('con varios RFC, la que facturó el otro no sale facturada en éste', () => {

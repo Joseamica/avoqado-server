@@ -41,6 +41,7 @@ import {
   sinSaldoAFavorPorque,
   type CobroParaDevolver,
 } from '../tpv/terminalRefundTarget'
+import { DE_QUE_ENCARGO, encargoDelCobro } from './cuentaDeEncargo'
 
 /** El tender de sistema de un SALDO: la tarjeta de regalo o el saldo a favor (lo que el escritor sólo devuelve a ese saldo). */
 export const esTenderDeSaldo = (systemKind: string | null | undefined): boolean =>
@@ -99,7 +100,17 @@ export function decidirDestinoDelReembolso(p: {
   cobro?: CobroParaDevolver | null
   /** hz:fa9494ad:D14: el cobro es el anticipo de una reserva pagado en línea. Lo declara el escritor que no trae `cobro`. */
   esPagadoEnLinea?: boolean
+  /** El folio del encargo del que es el cobro. Se devuelve en Encargos: ahí se ve si vuelve a deberse y se dice qué día lo paga. */
+  esDeEncargo?: string
+  /** La devolución viene de Encargos (`IssueRefundInput.encargo`): un cuerpo HTTP no puede traerlo. */
+  viaEncargo?: boolean
 }): DecisionDelReembolso {
+  // La terminal nunca: cuando avisa, el banco ya devolvió. Va primero, antes del PIN.
+  if (p.esDeEncargo && !p.viaEncargo && p.entrada !== 'TPV') {
+    const mensaje = `Este cobro es de un encargo: se devuelve en Encargos, en ${p.esDeEncargo}.`
+    if (p.medio !== 'STORE_CREDIT') return noAdmitido(mensaje, [])
+    return { admitido: false, codigo: 'STORE_CREDIT_NOT_ALLOWED', estado: 422, mensaje, dondeIr: [] }
+  }
   // hz:fa9494ad:D14: lo pagado en línea al reservar sigue en el procesador en línea: ninguna entrada de la caja lo devuelve, por
   // ningún medio (tampoco «por el mismo medio»: cerraría una devolución que nunca le llegó a la tarjeta). Va primero, antes del PIN.
   if (p.esPagadoEnLinea || isReservationPrepaymentTenderKind(p.cobro?.tenderSystemKind)) {
@@ -193,7 +204,7 @@ export async function origenDelDinero(
   db: Pick<Prisma.TransactionClient, 'payment' | 'exchangeCreditLink'>,
   venueId: string | undefined,
   paymentId: unknown,
-): Promise<{ origen: OrigenDelDinero; esCreditoDeCambio: boolean; esSaldo?: true; cobro?: CobroParaDevolver }> {
+): Promise<{ origen: OrigenDelDinero; esCreditoDeCambio: boolean; esSaldo?: true; cobro?: CobroParaDevolver; esDeEncargo?: string }> {
   if (!venueId || typeof paymentId !== 'string' || !paymentId) return { origen: 'ORDINARIO', esCreditoDeCambio: false }
   const fila = await db.payment.findFirst({
     where: { id: paymentId, venueId },
@@ -209,6 +220,7 @@ export async function origenDelDinero(
       tenderTypeId: true,
       tenderCountsAsCash: true,
       processorData: true,
+      order: { select: DE_QUE_ENCARGO },
     },
   })
   if (!fila) return { origen: 'ORDINARIO', esCreditoDeCambio: false }
@@ -224,8 +236,9 @@ export async function origenDelDinero(
     cashMachineRef: fila.cashMachineRef ?? null,
     processorData: fila.processorData,
   }
-  const ordinario = { origen: 'ORDINARIO' as const, esCreditoDeCambio: false, cobro }
-  if (fila.cashMachineRef) return { origen: 'MAQUINA', esCreditoDeCambio: false, cobro }
+  const esDeEncargo = encargoDelCobro(fila.order).workOrder?.folio
+  const ordinario = { origen: 'ORDINARIO' as const, esCreditoDeCambio: false, cobro, ...(esDeEncargo && { esDeEncargo }) }
+  if (fila.cashMachineRef) return { ...ordinario, origen: 'MAQUINA' }
   if (esTenderDeSaldo(fila.tenderType?.systemKind)) return { ...ordinario, esSaldo: true }
   if (!isExchangeCreditTenderKind(fila.tenderType?.systemKind)) return ordinario
   const vinculo = await db.exchangeCreditLink.findFirst({
@@ -235,7 +248,7 @@ export async function origenDelDinero(
   const raiz = vinculo
     ? await db.payment.findFirst({ where: { id: vinculo.originPaymentId, venueId }, select: { cashMachineRef: true } })
     : null
-  return { origen: raiz?.cashMachineRef ? 'CADENA_DE_MAQUINA' : 'ORDINARIO', esCreditoDeCambio: true, cobro }
+  return { ...ordinario, origen: raiz?.cashMachineRef ? 'CADENA_DE_MAQUINA' : 'ORDINARIO', esCreditoDeCambio: true }
 }
 
 /**
@@ -249,10 +262,10 @@ export async function destinoDeLosCobros(
 ): Promise<DecisionDelReembolso> {
   const decisiones: DecisionDelReembolso[] = []
   for (const paymentId of p.paymentIds) {
-    const { origen, esCreditoDeCambio, esSaldo, cobro } = await origenDelDinero(db, p.venueId, paymentId)
+    const { origen, esCreditoDeCambio, esSaldo, cobro, esDeEncargo } = await origenDelDinero(db, p.venueId, paymentId)
     const medio = p.repartida && esSaldo ? undefined : medioQueLlegaAlEscritor(p.entrada, p.medio)
     // H7: con el cobro tal cual, lo admitido sale de las funciones de ruteo de los escritores.
-    decisiones.push(decidirDestinoDelReembolso({ entrada: p.entrada, origen, medio, esCreditoDeCambio, esSaldo, cobro }))
+    decisiones.push(decidirDestinoDelReembolso({ entrada: p.entrada, origen, medio, esCreditoDeCambio, esSaldo, cobro, esDeEncargo }))
   }
   return (
     decisiones.find(d => !d.admitido) ??

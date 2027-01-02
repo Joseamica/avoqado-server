@@ -154,6 +154,10 @@ const ESCRITORES: Record<string, { clase: string; marcadores: Array<[string, str
 
 // R-P2-S2-5: única clasificación de TODOS los métodos Payment; create conserva sus marcadores previos.
 Object.assign(ESCRITORES, {
+  'services/workOrders/devolver.service.ts#debidaEnOtra': {
+    clase: 'ANOTA en una devolución en qué cuenta del encargo se debe; no mueve dinero, y la cuenta de un encargo nunca se cancela.',
+    marcadores: [],
+  },
   'jobs/playtelecomEventSimReassignment.job.ts#reassignEventSimSalesForRule': {
     clase: 'ADMIN: reasigna el cobro al negocio de origen del evento SIM; no cambia importe ni reabre ventas.',
     marcadores: [],

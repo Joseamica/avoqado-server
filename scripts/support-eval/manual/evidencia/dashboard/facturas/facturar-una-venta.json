@@ -426,7 +426,7 @@
       "linea": 3208
     },
     {
-      "ruta": "Problema (D14): el panel enseña ese texto debajo de «Esta venta todavía no se puede facturar»",
+      "ruta": "Problema (D14): el panel enseña ese texto debajo de «Esta venta no se puede facturar»",
       "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
       "linea": 404
     },

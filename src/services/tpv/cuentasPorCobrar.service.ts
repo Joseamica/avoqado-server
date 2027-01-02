@@ -1,9 +1,10 @@
 import { esContacto, NOMBRE_DE_QUIEN_NO_TIENE } from '@/lib/contactoDelCliente'
 import { Prisma } from '@prisma/client'
+import type { TerminalBrand } from '@/lib/providerDeviceCompatibility'
 import prisma from '@/utils/prismaClient'
 import { WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO } from '@/services/exchanges/exchangeMarks'
 import { WHERE_RENGLON_DE_TARJETA } from '@/services/giftCards/giftCardMarks'
-import { sqlNoEstaEnCurso } from '@/services/shared/cuentaDeEncargo'
+import { debeDesde, sqlNoEstaEnCurso } from '@/services/shared/cuentaDeEncargo'
 import {
   escaparLike,
   interpretarBusquedaDeClientes,
@@ -25,7 +26,7 @@ const PRODUCTOS_A_LA_VISTA = 2
 export interface CuentaPorCobrar {
   id: string
   orderNumber: string
-  /** El nombre en la cuenta o el de su cliente; null si no tiene. */
+  /** El nombre en la cuenta o el de su cliente; null si no tiene. La de un encargo empieza con su folio: «E-0142 · Ana». */
   nombre: string | null
   /** La hora de la cita que abrió la cuenta; null en «Pagar después». */
   citaAt: Date | null
@@ -35,6 +36,12 @@ export interface CuentaPorCobrar {
   saldoCents: number
   createdAt: Date
 }
+
+/**
+ * Desde qué versión (`appVersionCode`) la terminal cobra un encargo de su lista. Por marca: una PAX y una Nexgo no comparten números. Vacía,
+ * ninguna sirve: se llena cuando se publique esa versión de la app.
+ */
+export const versionConCuentasPorCobrar = (): Partial<Record<TerminalBrand, number>> => ({})
 
 const nombreCompleto = (c?: { firstName: string | null; lastName: string | null } | null): string | null =>
   [c?.firstName, c?.lastName].filter(Boolean).join(' ').trim() || null
@@ -62,7 +69,7 @@ async function filtroDeBusqueda(venueId: string, q: string, sinContacto = false)
     prisma.$queryRaw<{ id: string }[]>(sqlDeIdsDeClientes(venueId, busqueda)),
     prisma.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Order"
       WHERE "venueId" = ${venueId} AND "paymentStatus" IN ('PENDING', 'PARTIAL') AND "tableId" IS NULL
-        AND "total" > 0 AND "status" NOT IN ('CANCELLED', 'DELETED') AND ${Prisma.raw(sqlNoEstaEnCurso('"Order"'))}
+        AND "total" > 0 AND "status" NOT IN ('CANCELLED', 'DELETED') AND (${Prisma.raw(sqlNoEstaEnCurso('"Order"'))} OR "terminalRequestedAt" IS NOT NULL)
         AND ((${Prisma.join(enLaCuenta, ') OR (')}))
       ORDER BY "createdAt" DESC LIMIT 500`,
   ])
@@ -78,6 +85,8 @@ async function filtroDeBusqueda(venueId: string, q: string, sinContacto = false)
  *
  * Una cuenta sin cita ni cliente es una venta de «Cobrar» que nadie terminó: no se ofrece, porque pudo cobrarse otra vez como venta nueva.
  * Fuera también lo que tiene su propio cobro: la diferencia de un cambio, vales, tarjetas de regalo y repartos en efectivo.
+ *
+ * Un encargo en curso no es deuda: sale sólo mientras Encargos lo manda a la terminal (`terminalRequestedAt`), y en ninguna otra lista.
  *
  * `orderId` trae sólo ésa (o ninguna, si ya se cobró): la terminal la relee justo antes de cobrar.
  */
@@ -102,7 +111,13 @@ export async function cuentasPorCobrar(
     },
     AND: [
       WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO,
-      { OR: [{ reservationId: { not: null } }, { orderCustomers: { some: {} }, ...NO_ES_COBRO_DEL_MOMENTO }] },
+      {
+        OR: [
+          { reservationId: { not: null } },
+          { orderCustomers: { some: {} }, ...NO_ES_COBRO_DEL_MOMENTO },
+          { terminalRequestedAt: { not: null } },
+        ],
+      },
       ...(filtro.q ? [await filtroDeBusqueda(venueId, filtro.q, filtro.sinContacto)] : []),
     ],
   }
@@ -121,6 +136,7 @@ export async function cuentasPorCobrar(
         customer: cliente,
         orderCustomers: { select: { customer: cliente }, orderBy: { isPrimary: 'desc' }, take: 1 },
         reservation: { select: { startsAt: true } },
+        workOrder: { select: { deliveredAt: true } },
         items: { select: { productName: true }, orderBy: { sequence: 'asc' }, take: PRODUCTOS_A_LA_VISTA },
         _count: { select: { items: true } },
         payments: { where: { status: 'COMPLETED' }, select: { ...PAGO_PARA_SALDO_SELECT, thirdPartyCashAmount: true } },
@@ -138,18 +154,24 @@ export async function cuentasPorCobrar(
     prisma.order.count({ where }),
   ])
   // «nombre» no dice de quién es, así que la salida única no lo tapa: el que ES un teléfono o un correo se tapa aquí (hz:e255fb63:D1).
-  const comoLoVe = (n: string | null) => (filtro.sinContacto && n && esContacto(n) ? NOMBRE_DE_QUIEN_NO_TIENE : n)
+  const seTapa = (n: string | null) => !!filtro.sinContacto && !!n && esContacto(n)
+  const nombreDe = (o: (typeof ordenes)[number]) => {
+    const n = o.customerName?.trim() || nombreCompleto(o.customer) || nombreCompleto(o.orderCustomers[0]?.customer)
+    // Un cliente puede tener varios encargos: el folio dice cuál.
+    if (o.workOrder) return [o.orderNumber, !seTapa(n) && n].filter(Boolean).join(' · ')
+    return seTapa(n) ? NOMBRE_DE_QUIEN_NO_TIENE : n
+  }
   return {
     total,
     cuentas: ordenes.map(o => ({
       id: o.id,
       orderNumber: o.orderNumber,
-      nombre: comoLoVe(o.customerName?.trim() || nombreCompleto(o.customer) || nombreCompleto(o.orderCustomers[0]?.customer)),
+      nombre: nombreDe(o),
       citaAt: o.reservation?.startsAt ?? null,
       productos: o.items.map(i => i.productName).filter((nombre): nombre is string => !!nombre),
       totalDeProductos: o._count.items,
       saldoCents: Math.max(0, saldoPorCobrar(o, o.payments).times(100).round().toNumber()),
-      createdAt: o.clientCreatedAt ?? o.createdAt, // sin internet: la hora en que se dejó, no la de llegada (hz:ec8ddb18:D3)
+      createdAt: o.clientCreatedAt ?? debeDesde(o), // sin internet: la hora en que se dejó, no la de llegada (hz:ec8ddb18:D3)
     })),
   }
 }

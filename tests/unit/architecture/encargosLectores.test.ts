@@ -111,12 +111,15 @@ const CUENTAS: Lista = {
       'NO-APLICA: el ranking pide cuentas sin encargo; la de uno es venta de quien cobró el saldo (cobroQueLaLiquido), ya pagada',
     getGeneralSummary: 'COMPLETED: sus ventas filtran paymentStatus PAID, y las cuentas abiertas que cuenta llevan mesa',
   },
+  'services/dashboard/commission/commission-calculation.service.ts': {
+    fijoPorReponer: 'POR-ID: las cuentas de un encargo, desde su id, para hallar las devoluciones que se deben en un Adicional',
+  },
   'services/dashboard/commission/commission-milestone.service.ts': { calculateMilestoneProgress: 'NO-VENTA: la meta por número de ventas' },
   'services/dashboard/commission/idsDelNegocio.ts': { asegurarIdsDelNegocio: POR_SU_ID },
   'services/dashboard/commission/sales-goal.service.ts': { piezasDesde: SOLO_COMPLETED },
   'services/dashboard/customer.dashboard.service.ts': {
     getCustomerById: 'NO-VENTA: las últimas compras en la ficha del cliente',
-    settleCustomerBalance: 'NO-APLICA: «Liquidar todo» pide cuentas sin encargo',
+    settleCustomerBalance: 'NO-APLICA: «Liquidar todo» las aparta, sólo dice cuánto suman, y bajo el candado pide cuentas sin encargo',
   },
   'services/dashboard/descuentosAplicados.service.ts': { listarDescuentosAplicados: 'NO-VENTA: los descuentos dados en ventas' },
   'services/dashboard/devueltoDeLoCobradoDeMas.ts': {
@@ -332,8 +335,9 @@ const CUENTAS: Lista = {
     avisarAprobadoTardioDeLaSolicitud: 'POR-ID: parte de los cobros de una solicitud y lee el folio de su cuenta',
   },
   'services/tpv/cuentasPorCobrar.service.ts': {
-    filtroDeBusqueda: 'EN-CURSO: antes de su tope de 500, para que no escondan a las que sí deben',
-    cuentasPorCobrar: 'NO-APLICA: pide una reserva, o un cliente con NO_ES_COBRO_DEL_MOMENTO: la que está en curso no sale',
+    filtroDeBusqueda: 'EN-CURSO: antes de su tope de 500, para que no escondan a las que sí deben; salvo la que se mandó a la terminal',
+    cuentasPorCobrar:
+      'NO-APLICA: pide una reserva, un cliente con NO_ES_COBRO_DEL_MOMENTO, o que Encargos la mande a la terminal: la demás en curso no sale',
   },
   'services/tpv/fichas.service.ts': DE_UNA_MESA,
   'services/tpv/historical-reports.service.ts': { queryPeriods: SOLO_COMPLETED },
@@ -355,7 +359,16 @@ const CUENTAS: Lista = {
   'services/venueSalesGuard.ts': {
     exigirSucursalSinEstrenar: 'NO-APLICA: sólo pregunta si la sucursal ya tiene actividad, y un encargo lo es',
   },
-  'services/workOrders/cuenta.ts': 'NO-APLICA: sólo lee las cuentas de UN encargo, a propósito, para abrirla o decir cuánto falta',
+  'services/workOrders/ajustes.service.ts': {
+    leer: 'NO-APLICA: sólo pregunta si alguno entregado todavía debe, para no esconder Encargos al apagarlo',
+  },
+  'services/workOrders/cambioDePrecio.ts': {
+    ajustarCuentaEnTx: 'NO-APLICA: sólo pregunta si UN encargo ya tuvo cuenta, para abrirle un Adicional y no otra principal',
+  },
+  'services/workOrders/cuenta.ts': 'NO-APLICA: sólo lee las cuentas de encargos, a propósito, para abrirla o decir cuánto falta',
+  'services/workOrders/lista.service.ts': {
+    POR_COBRAR: 'NO-APLICA: sólo las cuentas de encargos, a propósito: lo que deben los entregados, en la lista de Encargos',
+  },
 }
 
 /**
@@ -586,8 +599,8 @@ function problemas(archivos: Archivo[], { cuentas = {}, aMano = {}, yaLaTraen = 
   for (const [ruta, { esparcidas }] of leidos)
     for (const r of esparcidas) mal.push(`${ruta}:${r}: la pieza va dentro de AND, nunca con \`...\``)
   for (const { ruta, codigo } of archivos)
-    if (/avoqado\.encargo\b/.test(codigo) && !/(^|\/)workOrders\//.test(ruta))
-      mal.push(`${ruta}: \`avoqado.encargo\` abre la cuenta de un encargo, y eso sólo lo hace workOrders/`)
+    if (/avoqado\.encargo\b/.test(codigo) && ruta !== 'services/workOrders/contenido.ts')
+      mal.push(`${ruta}: \`avoqado.encargo\` abre la cuenta de un encargo, y eso sólo lo hace workOrders/contenido.ts`)
   return mal.sort()
 }
 
@@ -756,10 +769,11 @@ describe('la guardia, contra textos inventados', () => {
     expect(de(porRenglon('AND: [YA_ES_VENTA]'), { aMano })).toEqual([])
   })
 
-  it('`avoqado.encargo` sólo lo nombra workOrders/', () => {
+  it('`avoqado.encargo` sólo lo nombra workOrders/contenido.ts', () => {
     const codigo = "tx.$executeRaw`SELECT set_config('avoqado.encargo', 'on', true)`"
     expect(de(codigo)).toHaveLength(1)
-    expect(de(codigo, {}, 'services/workOrders/cuenta.service.ts')).toEqual([])
+    expect(de(codigo, {}, 'services/workOrders/cuenta.ts')).toHaveLength(1)
+    expect(de(codigo, {}, 'services/workOrders/contenido.ts')).toEqual([])
   })
 
   it('contesta lo mismo sin importar el orden de los archivos', () => {

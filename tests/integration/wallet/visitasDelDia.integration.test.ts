@@ -179,6 +179,46 @@ describe('visitasDelDia (Postgres real)', () => {
     expect(await contar({ customerId: c })).toBe(1)
   })
 
+  // hz:57ef22f9:D11 — cobró mal, devolvió y volvió a cobrar el mismo día: el cliente se quedaba sin su sello.
+  it('una venta cuyo sello ya se quitó no es la visita de hoy; la otra, sin devolver, sí', async () => {
+    const c = await cliente()
+    const card = await cartilla(c)
+    const devuelta = await venta()
+    await evento(card, { orderId: devuelta })
+    await evento(card, { orderId: devuelta, type: StampEventType.REVERSAL, quantity: -1 })
+    expect(await contar({ customerId: c })).toBe(0)
+    await evento(card, { orderId: await venta() })
+    expect(await contar({ customerId: c })).toBe(1)
+  })
+
+  it('una llegada deshecha no es la visita de hoy; con varias, se cuentan sólo las que siguen', async () => {
+    const c = await cliente()
+    const card = await cartilla(c)
+    const deshecha = reserva()
+    await evento(card, { reservationId: deshecha })
+    await evento(card, { reservationId: deshecha, type: StampEventType.REVERSAL, quantity: -1 })
+    expect(await contar({ customerId: c, hasta: 1 })).toBe(0)
+    await evento(card, { reservationId: reserva() })
+    expect(await contar({ customerId: c, hasta: 1 })).toBe(1)
+    expect(await contar({ customerId: c })).toBe(1)
+  })
+
+  it('si la reversa no pudo quitar nada (0 sellos), la venta sigue contando: el cliente conserva lo que ganó', async () => {
+    const c = await cliente()
+    const card = await cartilla(c)
+    const o = await venta()
+    await evento(card, { orderId: o })
+    await evento(card, { orderId: o, type: StampEventType.REVERSAL, quantity: 0 })
+    expect(await contar({ customerId: c })).toBe(1)
+  })
+
+  it('el sello de una venta que se borró (sin orderId) sigue contando', async () => {
+    const c = await cliente()
+    const card = await cartilla(c)
+    await evento(card, {})
+    expect(await contar({ customerId: c })).toBe(1)
+  })
+
   it('un EARN de ayer a las 23:59 en la zona del negocio no cuenta hoy (venta ni llegada)', async () => {
     const c = await cliente()
     const card = await cartilla(c)

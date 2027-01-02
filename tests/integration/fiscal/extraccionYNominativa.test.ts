@@ -1076,7 +1076,7 @@ describe('C3 · la nota de extracción de un ticket que está en la factura glob
       expect.objectContaining({ motivo: 'YA_EXTRAIDO', texto: expect.stringMatching(/soporte/i) }),
     ])
     expect(r.totales!.porMotivo.CORREGIDA_DESPUES ?? 0).toBe(0)
-    expect(await prisma.order.count({ where: { id: t.id, AND: filtrosDeExclusion() } })).toBe(0) // el mismo predicado compartido de C1
+    expect(await prisma.order.count({ where: { id: t.id, AND: filtrosDeExclusion(false) } })).toBe(0) // el mismo predicado compartido de C1
   })
 
   it('🔴 C3-13: $258 con el pan ($58) devuelto, extracción por $200 y la factura del cliente rechazada; la global se cancela POR FUERA ⇒ el reintento se DETIENE con su motivo; nunca factura los $258', async () => {

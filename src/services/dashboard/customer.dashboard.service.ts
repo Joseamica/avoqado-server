@@ -79,7 +79,7 @@ const CUENTA_NO_CANCELADA = { status: { notIn: [OrderStatus.CANCELLED, OrderStat
 // TYPES & INTERFACES
 // ==========================================
 
-interface CustomerListItem {
+interface CustomerListItem extends PendienteEnEncargos {
   id: string
   email: string | null
   phone: string | null
@@ -167,6 +167,31 @@ interface CustomerStatsResponse {
     totalSpent: number
     totalVisits: number
   }>
+}
+
+/** Lo que debe en encargos, ya contado en su saldo pendiente: se cobra en Encargos. El campo sólo viene si debe alguno. */
+interface PendienteEnEncargos {
+  pendingInWorkOrders?: { count: number; amount: number }
+}
+
+type SaldoPendiente = { pendientes: number; saldo: number; deEncargos: PendienteEnEncargos }
+
+/** Las cuentas por cobrar de esos clientes, en UN agregado de la base. Quien no debe nada no sale. */
+async function saldosPendientesDe(venueId: string, customerIds: string[]): Promise<Map<string, SaldoPendiente>> {
+  if (customerIds.length === 0) return new Map()
+  type Importe = Prisma.Decimal | number | string
+  type Fila = { customerId: string; pendientes: number; saldo: Importe; encargos: number; enEncargos: Importe }
+  const filas = (await prisma.$queryRaw<Fila[]>(sqlDeSaldosPendientesDeClientes(venueId, customerIds))) ?? []
+  return new Map(
+    filas.map(f => [
+      f.customerId,
+      {
+        pendientes: Number(f.pendientes),
+        saldo: Number(f.saldo),
+        deEncargos: f.encargos > 0 ? { pendingInWorkOrders: { count: f.encargos, amount: Number(f.enEncargos) } } : {},
+      },
+    ]),
+  )
 }
 
 // ==========================================
@@ -320,17 +345,10 @@ export async function getCustomers(
 
   // 🔴 H6 (auditoría de Codex del código, 15-oct-2026): las cuentas por cobrar de los clientes de ESTA página, en UN agregado
   // de la base (antes: todas las cuentas pendientes de cada cliente, sin tope, sumadas en JavaScript). Mismos campos.
-  const saldos = new Map<string, { pendientes: number; saldo: number }>()
-  if (customers.length > 0) {
-    const filas =
-      (await prisma.$queryRaw<Array<{ customerId: string; pendientes: number; saldo: Prisma.Decimal | number | string }>>(
-        sqlDeSaldosPendientesDeClientes(
-          venueId,
-          customers.map(c => c.id),
-        ),
-      )) ?? []
-    for (const f of filas) saldos.set(f.customerId, { pendientes: Number(f.pendientes), saldo: Number(f.saldo) })
-  }
+  const saldos = await saldosPendientesDe(
+    venueId,
+    customers.map(c => c.id),
+  )
 
   // S8c: el saldo a favor de los clientes de ESTA página (UN agregado; campo opcional, nada se quita).
   const saldoAFavor = await storeCreditDeClientes(
@@ -359,6 +377,7 @@ export async function getCustomers(
       lastVisit: customer.lastVisitAt,
       pendingOrderCount: saldos.get(customer.id)?.pendientes ?? 0,
       pendingBalance: saldos.get(customer.id)?.saldo ?? 0,
+      ...saldos.get(customer.id)?.deEncargos,
       storeCredit: saldoAFavor.get(customer.id) ?? null,
     })),
     meta: {
@@ -409,6 +428,7 @@ export async function getCustomerById(venueId: string, customerId: string) {
   }
 
   const saldoAFavor = await storeCreditDeClientes(prisma, venueId, [customer.id])
+  const saldos = await saldosPendientesDe(venueId, [customer.id])
 
   // Map backend field names to frontend expected names
   return {
@@ -416,6 +436,7 @@ export async function getCustomerById(venueId: string, customerId: string) {
     visitCount: customer.totalVisits,
     lastVisit: customer.lastVisitAt,
     storeCredit: saldoAFavor.get(customer.id) ?? null,
+    ...saldos.get(customer.id)?.deEncargos,
   }
 }
 
@@ -985,11 +1006,13 @@ export async function settleCustomerBalance(
   customerId: string,
   notes?: string,
   actorStaffId: string | null = null,
-): Promise<{
-  settledOrderCount: number
-  settledAmount: number
-  message: string
-}> {
+): Promise<
+  {
+    settledOrderCount: number
+    settledAmount: number
+    message: string
+  } & PendienteEnEncargos
+> {
   // Verify customer exists and belongs to this venue
   const customer = await prisma.customer.findFirst({
     where: {
@@ -1005,8 +1028,6 @@ export async function settleCustomerBalance(
             ...CUENTA_NO_CANCELADA,
             // Un cobro con tarjeta que falló no es fiado: «Liquidar todo» lo marcaría pagado en efectivo sin que nadie pagara.
             ...NO_ES_COBRO_DEL_MOMENTO,
-            // Un encargo se cobra en Encargos, con su forma de pago: aquí quedaría como efectivo.
-            workOrderId: null,
             // Pedidos en línea fase 2 (Codex r1 C1): uno pagado con tarjeta en línea tampoco, aunque la TPV le haya ligado un
             // cliente: su dinero ya está en Stripe. `NOT` + `is` también deja pasar las cuentas sin pedido en línea.
             NOT: [{ onlineOrder: { is: { paymentMode: OnlineOrderPaymentMode.CARD_ONLINE } } }],
@@ -1019,6 +1040,7 @@ export async function settleCustomerBalance(
               orderNumber: true,
               remainingBalance: true,
               total: true,
+              workOrderId: true,
             },
           },
         },
@@ -1030,13 +1052,25 @@ export async function settleCustomerBalance(
     throw new NotFoundError('El cliente no existe')
   }
 
-  const pendingOrders = customer.orderAssociations || []
+  // Un encargo se cobra en Encargos, con su forma de pago: aquí quedaría como efectivo. No se liquida, y se dice.
+  const porCobrar = customer.orderAssociations || []
+  const pendingOrders = porCobrar.filter(oc => !oc.order.workOrderId)
+  const encargos = porCobrar.filter(oc => oc.order.workOrderId)
+  const deEncargos: PendienteEnEncargos = encargos.length
+    ? {
+        pendingInWorkOrders: {
+          count: encargos.length,
+          amount: Prisma.Decimal.sum(...encargos.map(oc => oc.order.remainingBalance)).toNumber(),
+        },
+      }
+    : {}
 
   if (pendingOrders.length === 0) {
     return {
       settledOrderCount: 0,
       settledAmount: 0,
-      message: 'No pending balance to settle',
+      message: encargos.length ? 'Lo que debe es de encargos. Se cobra en Encargos, con su forma de pago.' : 'No pending balance to settle',
+      ...deEncargos,
     }
   }
 
@@ -1399,6 +1433,7 @@ export async function settleCustomerBalance(
     settledOrderCount,
     settledAmount,
     message: `Successfully settled ${settledOrderCount} order(s) totaling ${settledAmount}`,
+    ...deEncargos,
   }
 }
 
@@ -1422,6 +1457,8 @@ export async function updateCustomerMetrics(
         // Metrics for different orders of the same customer must serialize. Without
         // the row lock, two payments can read the same counters and the later
         // absolute update silently overwrites the earlier one.
+        // NO KEY: con `FOR UPDATE`, quien ya tiene la cuenta y guarda en ella (la base revisa su cliente) se traba con esta métrica, que
+        // espera esa cuenta. Le tocaba a la tarjeta de la terminal, que no se repite sola.
         type Fila = {
           id: string
           venueId: string
@@ -1436,7 +1473,7 @@ export async function updateCustomerMetrics(
             SELECT "id", "venueId", "totalVisits", "totalSpent", "firstVisitAt", "juntadaConId"
             FROM "Customer"
             WHERE "id" = ${id}
-            FOR UPDATE
+            FOR NO KEY UPDATE
           `
           )[0]
         let customer = await leer(customerId)

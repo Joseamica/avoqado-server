@@ -314,8 +314,11 @@
   "venues:manage",
   "venues:read",
   "venues:update",
+  "work-orders:collect",
   "work-orders:configure",
+  "work-orders:credit",
   "work-orders:manage",
   "work-orders:read",
+  "work-orders:refund",
   "work-orders:view-costs"
 ]

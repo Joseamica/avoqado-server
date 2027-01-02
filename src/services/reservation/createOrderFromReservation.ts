@@ -237,6 +237,7 @@ export async function rechazoPorLaCuentaDeLaCita(
  * hz:fa9494ad:D14 · La cuenta de la llegada, con el anticipo que la clienta pagó en línea al reservar aplicado como un pago ya hecho
  * («Pagado en línea»): la caja cobra sólo lo que falta. Si el medio no está listo o algo de ese pago falla, la cuenta NO nace (la
  * llegada queda y el siguiente toque la abre): abrirla sin el anticipo es el cobro doble.
+ * Quien la llame repite con `withSerializableRetry` (también el 40001): su comisión va siempre con `seRepite`.
  */
 export async function abrirCuentaDeLaLlegadaEnTx(
   tx: TxConReintento,
@@ -538,7 +539,7 @@ export async function createOrderFromReservation(
       input.createdByStaffId ?? undefined,
     )
     const { enqueuePaymentCommissionInTx } = await import('@/services/tpv/paymentEffects.service')
-    await enqueuePaymentCommissionInTx(tx, pago.id)
+    await enqueuePaymentCommissionInTx(tx, pago.id, undefined, { seRepite: true })
     const deposito = reservation.depositAmount!
     await tx.activityLog.create({
       data: {

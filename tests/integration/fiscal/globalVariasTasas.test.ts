@@ -289,7 +289,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
     const encontradas: Pertenencia[] = []
     for (const clase of CLASES) {
       const n = await prisma.order.count({
-        where: { AND: [{ id: orderId }, ventanaFiscal(venueId, periodoMayo), dondePertenece(emisor, unSolo, clase)] },
+        where: { AND: [{ id: orderId }, ventanaFiscal(venueId, periodoMayo, false), dondePertenece(emisor, unSolo, clase)] },
       })
       if (n) encontradas.push(clase)
     }
@@ -336,7 +336,9 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
       ['CREDIT_CARD', m1, JUNIO],
     ])
     await prisma.order.update({ where: { id: a.id }, data: { contratoDePrecio: 'IVA_INCLUIDO', updatedAt: JUNIO } }) // como confirmarContratoDePrecio
-    const ids = (await prisma.order.findMany({ where: ventanaFiscal(venueId, periodoMayo), select: { id: true }, take: 10 })).map(o => o.id)
+    const ids = (await prisma.order.findMany({ where: ventanaFiscal(venueId, periodoMayo, false), select: { id: true }, take: 10 })).map(
+      o => o.id,
+    )
     expect(ids).toContain(a.id)
     expect(ids).not.toContain(b.id)
   })
@@ -346,7 +348,9 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
     const ultimoInstante = await venta([['CREDIT_CARD', m1, new Date(periodoMayo.periodEnd.getTime() - 1)]])
     const enElFin = await venta([['CREDIT_CARD', m1, periodoMayo.periodEnd]])
     const antes = await venta([['CREDIT_CARD', m1, new Date(periodoMayo.periodStart.getTime() - 1)]])
-    const ids = (await prisma.order.findMany({ where: ventanaFiscal(venueId, periodoMayo), select: { id: true }, take: 10 })).map(o => o.id)
+    const ids = (await prisma.order.findMany({ where: ventanaFiscal(venueId, periodoMayo, false), select: { id: true }, take: 10 })).map(
+      o => o.id,
+    )
     expect([enElInicio, ultimoInstante, enElFin, antes].map(o => ids.includes(o.id))).toEqual([true, true, false, false])
   })
 
@@ -359,7 +363,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
       const cobroDeOtraSucursal = await venta([['CREDIT_CARD', m1, MAYO]])
       await prisma.payment.updateMany({ where: { orderId: cobroDeOtraSucursal.id }, data: { venueId: otraSucursal } })
       const control = await venta([['CREDIT_CARD', m1, MAYO]])
-      const ids = (await prisma.order.findMany({ where: ventanaFiscal(venueId, periodoMayo), select: { id: true }, take: 10 })).map(
+      const ids = (await prisma.order.findMany({ where: ventanaFiscal(venueId, periodoMayo, false), select: { id: true }, take: 10 })).map(
         o => o.id,
       )
       expect([cobroDeOtraSucursal, control].map(o => ids.includes(o.id))).toEqual([false, true])
@@ -375,7 +379,9 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
     // mayo y la orden movida a junio quedaría fuera de mayo (por la orden) y de junio (sin cobro en junio), es decir, de TODA global.
     const editada = await venta([['CREDIT_CARD', m1, MAYO]])
     await prisma.order.update({ where: { id: editada.id }, data: { createdAt: JUNIO } })
-    const ids = (await prisma.order.findMany({ where: ventanaFiscal(venueId, periodoMayo), select: { id: true }, take: 10 })).map(o => o.id)
+    const ids = (await prisma.order.findMany({ where: ventanaFiscal(venueId, periodoMayo, false), select: { id: true }, take: 10 })).map(
+      o => o.id,
+    )
     expect(ids).toContain(editada.id)
   })
 
@@ -383,7 +389,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
   // construcción (`COBRO` es común); si alguien quita `COBRO` del «ninguno después», o deja de mirar el comercio de e-commerce, caen aquí. ──
   const periodoJunio = closedPeriodFor('MENSUAL', new Date('2026-07-03T17:00:00Z'))
   const enVentana = async (periodo: typeof periodoMayo) =>
-    (await prisma.order.findMany({ where: ventanaFiscal(venueId, periodo), select: { id: true }, take: 20 })).map(o => o.id)
+    (await prisma.order.findMany({ where: ventanaFiscal(venueId, periodo, false), select: { id: true }, take: 20 })).map(o => o.id)
 
   it('control — T5 M3: una venta de mayo con un cobro REFUND, FAILED o TEST en junio SIGUE en mayo (sólo los cobros elegibles mueven la ventana)', async () => {
     const extras = [
@@ -503,7 +509,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
       for (const [i, [clase]] of clases.entries())
         for (const otra of CLASES) {
           const n = await prisma.order.count({
-            where: { AND: [{ id: creadas[i].id }, ventanaFiscal(venueId, periodoMayo), dondePertenece(emisorDe(), true, otra)] },
+            where: { AND: [{ id: creadas[i].id }, ventanaFiscal(venueId, periodoMayo, false), dondePertenece(emisorDe(), true, otra)] },
           })
           expect([clase, otra, n]).toEqual([clase, otra, clase === otra ? 1 : 0])
         }
@@ -3143,7 +3149,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
       expect(r.totales!.porMotivo.CORREGIDA_DESPUES ?? 0).toBe(0)
       expect(r.corregidasPendientes).toEqual({ n: 0, completo: true })
       expect(await loadGlobalCandidates(await emisorGlobal(), periodoMayo, true)).not.toContain(v.id)
-      expect(await prisma.order.count({ where: { id: v.id, AND: filtrosDeExclusion() } })).toBe(0) // el mismo predicado compartido
+      expect(await prisma.order.count({ where: { id: v.id, AND: filtrosDeExclusion(false) } })).toBe(0) // el mismo predicado compartido
       // y una extracción que NUNCA se timbró (`VALIDATION_FAILED`) no excluye: ahí no hay ingreso documentado
       const w = await venta([['CREDIT_CARD', m1, MAYO]])
       await extraccionNoTimbradaDe(w.id, g.id)

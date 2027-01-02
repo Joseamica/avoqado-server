@@ -5,7 +5,7 @@
  * cliente Prisma exterior mientras las lecturas ya ocurrían dentro de `tx`, así que no demostraban que el cruce buscado
  * hubiera pasado. Aquí el cruce se fuerza y se COMPRUEBA en `pg_stat_activity` / `pg_blocking_pids`, no se supone por tiempos.
  */
-import type { PrismaClient } from '@prisma/client'
+import type { Prisma, PrismaClient } from '@prisma/client'
 
 /** Rechaza a los `ms` con un mensaje claro: la prueba nunca se cuelga si algo no llega a donde se esperaba. */
 export function aTiempo<T>(p: Promise<T>, ms: number, que: string): Promise<T> {
@@ -144,18 +144,26 @@ export async function cruzar<A, B>(
   return [await a, await b] as const
 }
 
+/** Las dos llegan con la fila de la cita ocupada y pasan en el orden en que se formaron. */
+export const formadasEnLaCita = <A, B>(prisma: PrismaClient, id: string, primera: () => Promise<A>, segunda: () => Promise<B>) =>
+  formadas(prisma, tx => tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${id} FOR UPDATE`, primera, segunda)
+
 /**
- * Las dos llegan con la fila de la cita ocupada y pasan en el orden en que se formaron: cada una ya está detenida en Postgres cuando sigue
- * la otra.
+ * Todas llegan con las filas que toma `tapar` ocupadas y pasan en el orden en que se formaron: cada una ya está detenida en Postgres cuando
+ * sigue la otra. No toca el cliente de la aplicación: `prisma` sólo tapa y mira, y puede ser otro.
  */
-export async function formadasEnLaCita<A, B>(prisma: PrismaClient, id: string, primera: () => Promise<A>, segunda: () => Promise<B>) {
+export async function formadas<T extends readonly unknown[]>(
+  prisma: PrismaClient,
+  tapar: (tx: Prisma.TransactionClient) => Promise<unknown>,
+  ...enFila: { [K in keyof T]: () => Promise<T[K]> }
+) {
   let soltar!: () => void
   const suelta = new Promise<void>(r => (soltar = r))
   let avisar!: (pid: number) => void
   const tomada = new Promise<number>(r => (avisar = r))
   const tapon = prisma.$transaction(
     async tx => {
-      await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${id} FOR UPDATE`
+      await tapar(tx)
       const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
       avisar(pid)
       await suelta
@@ -163,22 +171,20 @@ export async function formadasEnLaCita<A, B>(prisma: PrismaClient, id: string, p
     { timeout: 30_000 },
   )
   const corriendo: Promise<unknown>[] = []
-  const enFila: number[] = []
-  const formar = async (p: Promise<unknown>) => {
-    corriendo.push(p.catch(() => undefined))
-    const espera = await esperarBloqueado(prisma, { bloqueadoPor: [...enFila], excepto: [...enFila], consulta: /./ })
-    if (!espera) throw new Error('no se detuvo en el candado de la cita')
-    enFila.push(espera.pid)
-  }
-  let a!: Promise<A>
-  let b!: Promise<B>
   try {
-    enFila.push(await aTiempo(tomada, 10_000, 'nadie tomó la fila'))
-    await formar((a = primera()))
-    await formar((b = segunda()))
+    const pids = [await aTiempo(tomada, 10_000, 'nadie tomó las filas')]
+    for (const corre of enFila) {
+      const suya = corre()
+      corriendo.push(suya)
+      suya.catch(() => undefined)
+      const espera = await esperarBloqueado(prisma, { bloqueadoPor: pids, excepto: pids, consulta: /./ })
+      if (!espera) throw new Error(`la ${corriendo.length}.ª no se detuvo en el candado de quien llegó antes`)
+      pids.push(espera.pid)
+    }
   } finally {
     soltar()
-    await Promise.all([...corriendo, tapon])
+    await Promise.allSettled([...corriendo, tapon])
   }
-  return Promise.allSettled([a, b])
+  await tapon
+  return Promise.allSettled(corriendo) as Promise<{ -readonly [K in keyof T]: PromiseSettledResult<T[K]> }>
 }

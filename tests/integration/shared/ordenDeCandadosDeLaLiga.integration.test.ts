@@ -4,11 +4,12 @@
  * Cruce A: la liga del POS toma la VENTA y luego el VÍNCULO; `/fast` (`linkCustomerToExistingOrder`) tomaba el VÍNCULO y luego la
  *   VENTA. Con un acompañante sin primario, los dos se esperaban: interbloqueo (40P01).
  * Cruce B: la liga de la TPV tomaba `Order FOR UPDATE` y al insertar su vínculo pedía `FOR KEY SHARE` sobre `Customer`; las
- *   métricas del COBRO (`updateCustomerMetrics`) toman `Customer FOR UPDATE` y al insertar su registro piden `FOR KEY SHARE` sobre
+ *   métricas del COBRO (`updateCustomerMetrics`) tomaban `Customer FOR UPDATE` y al insertar su registro piden `FOR KEY SHARE` sobre
  *   `Order`: interbloqueo.
  * Arreglo: toda escritura de la atribución (ligas del POS y la TPV, quitar, editar invitado, `/fast`) toma PRIMERO la venta con
  * `FOR NO KEY UPDATE` (`bloquearVentaParaLiga`): serializa contra el cobro (que toma `FOR UPDATE`) y entre ellas, pero NO choca
- * con el `FOR KEY SHARE` de las llaves foráneas. El camino del cobro no se tocó.
+ * con el `FOR KEY SHARE` de las llaves foráneas. Desde el 1-ene las métricas toman al cliente con `FOR NO KEY UPDATE`: tampoco se traban
+ * con quien sí tiene la venta con `FOR UPDATE` (el cobro).
  *
  * Los cruces se FUERZAN (una transacción se detiene en el punto exacto) y se OBSERVAN en `pg_stat_activity`.
  */
@@ -179,42 +180,22 @@ const huboInterbloqueo = () =>
   (logger.warn as jest.Mock).mock.calls.some(([m]) => typeof m === 'string' && /interbloqueo|deadlock/i.test(m))
 
 describe('🔴 R3-2: sin ciclos de candados en la atribución de la venta (Postgres real)', () => {
-  it('🔴 cruce B: las MÉTRICAS del cobro (Customer FOR UPDATE) y la liga TPV (venta primero) no se interbloquean; las métricas no esperan a la liga', async () => {
+  it('🔴 cruce B: con el cliente tomado por las MÉTRICAS del cobro, la liga TPV guarda su vínculo sin esperarlas, y las dos terminan sin interbloqueo', async () => {
     const c = await cliente('Carla')
     const orderId = await venta()
-    // Las métricas del cobro se detienen con `Customer FOR UPDATE` tomado, justo antes de registrar la visita (que referencia la venta).
+    // Las métricas del cobro se detienen con `Customer FOR NO KEY UPDATE` tomado, justo antes de registrar la visita (que referencia la venta).
     const metricas = detenerLaSiguienteTransaccionEn('customerOrderMetric', 'findUnique')
     let m: Promise<unknown> | undefined
     let liga: Promise<unknown> | undefined
     try {
       m = updateCustomerMetrics(c, 20, orderId, venueId!)
       const pidMetricas = await aTiempo(metricas.pid, 15_000, 'las métricas detenidas con el candado del cliente')
-      // La liga toma la venta y, al insertar su vínculo, espera al cliente (lo tienen las métricas).
+      // La liga guarda su vínculo sin esperar a las métricas, y sólo se forma detrás de ellas al dar los puntos, ya sin la venta tomada.
       liga = addCustomerToOrder(venueId!, orderId, c, cajero, { otorgarLealtad: true, customerAttribution: actor })
-      const espera = await esperarBloqueado(prisma, { bloqueadoPor: [pidMetricas], consulta: /INSERT[\s\S]*"OrderCustomer"/ })
-      expect(espera).not.toBeNull() // el cruce SÍ ocurrió: la liga, con la venta tomada, espera al cliente
-      const pidLiga = espera!.pid
-      // Se sueltan las métricas: registran la visita (referencia a la venta) SIN esperar a la liga. Se OBSERVA en
-      // `pg_stat_activity`, no por tiempos (la Mac compartida puede ir muy lenta): mientras terminan, su backend nunca espera a la
-      // liga. Una espera circular duraría al menos `deadlock_timeout` (1 s) antes de que Postgres la cortara: el vigía la ve.
-      let esperoALaLiga = false
-      let terminaron = false
-      const vigia = (async () => {
-        while (!terminaron) {
-          const filas = await prisma.$queryRaw<Array<{ bloqueadores: number[] }>>`
-            SELECT pg_blocking_pids(pid) AS bloqueadores FROM pg_stat_activity WHERE pid = ${pidMetricas} AND wait_event_type = 'Lock'`
-          if (filas.some(f => f.bloqueadores.map(Number).includes(pidLiga))) esperoALaLiga = true
-          await new Promise(r => setTimeout(r, 25))
-        }
-      })()
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pidMetricas], consulta: /Customer"/ })).not.toBeNull()
+      expect(await prisma.orderCustomer.count({ where: { orderId, customerId: c } })).toBe(1)
       metricas.soltar()
-      try {
-        await aTiempo(m, 15_000, 'las métricas terminan')
-      } finally {
-        terminaron = true
-        await vigia
-      }
-      expect(esperoALaLiga).toBe(false) // las métricas nunca esperaron a la liga: no hubo espera circular
+      await aTiempo(m, 15_000, 'las métricas terminan')
       await aTiempo(liga, 15_000, 'la liga termina')
     } finally {
       metricas.soltar()

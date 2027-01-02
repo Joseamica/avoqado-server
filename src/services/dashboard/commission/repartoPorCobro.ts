@@ -53,7 +53,8 @@ export interface OtroCobro {
   descuento: Prisma.Decimal | null // su parte del descuento
 }
 
-const completa = (acumulado: Prisma.Decimal, total: Prisma.Decimal) => acumulado.gte(total.minus(FULL_PAYMENT_TOLERANCE))
+/** ¿Con esto ya quedó pagada la orden? */
+export const completa = (acumulado: Prisma.Decimal, total: Prisma.Decimal) => acumulado.gte(total.minus(FULL_PAYMENT_TOLERANCE))
 
 /**
  * La parte de `valor` que le toca a ESTE cobro (fase 3, A1; Codex plan r2, el riesgo de A1b). NO depende del orden de las

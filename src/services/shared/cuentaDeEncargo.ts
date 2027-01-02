@@ -26,17 +26,20 @@ export function sqlNoEstaEnCurso(o: string): string {
   return `(${o}."workOrderId" IS NULL OR ${o}."paymentStatus" = 'PAID' OR ${o}."payLater" IS TRUE)`
 }
 
+/** La etiqueta (en `Order.tags`) de la que se cerró sin un cobro en ese momento: se perdonó lo que faltaba, se canceló o bajó su precio. */
+export const CERRADA_SIN_COBRO = 'cerrada-sin-cobro'
+
 /**
  * Cuál de sus cobros la dejó pagada: de los del turno de la venta, el de hora más cercana a ella (la base se la pone en la transacción de
- * ese cobro). Perdonada, su venta no tiene turno y sus abonos sí: ninguno. `payments`: sólo los `COMPLETED`.
- *
- * ponytail: donde no hay turnos, una perdonada se le cuenta a quien cobró su último abono; guardar el cobro en la cuenta lo arregla.
+ * ese cobro). Cerrada sin cobro, ninguno: donde no hay turnos parecería el último abono. `payments`: sólo los `COMPLETED`.
  */
 export function cobroQueLaLiquido<P extends { type: PaymentType | null; shiftId: string | null; createdAt: Date }>(cuenta: {
   shiftId: string | null
   createdAt: Date
+  tags: string[]
   payments: P[]
 }): P | undefined {
+  if (cuenta.tags.includes(CERRADA_SIN_COBRO)) return undefined
   const lejos = (p: P) => Math.abs(+p.createdAt - +cuenta.createdAt)
   return cuenta.payments.filter(p => p.type !== 'REFUND' && p.shiftId === cuenta.shiftId).sort((a, b) => lejos(a) - lejos(b))[0]
 }
@@ -62,6 +65,13 @@ export function filaConEncargo<T extends { order?: ConSuEncargo | null }>(cobro:
   return { ...cobro, order: order as T['order'], ...encargoDelCobro({ workOrder }) }
 }
 
+/**
+ * Desde cuándo se debe una cuenta por cobrar: la de un encargo, desde que se entregó, o desde que nació si es un Adicional de algo ya
+ * entregado. Su `createdAt` es el día de su primer abono, que puede ser meses antes.
+ */
+export const debeDesde = ({ createdAt, workOrder }: { createdAt: Date; workOrder?: { deliveredAt: Date | null } | null }): Date =>
+  workOrder?.deliveredAt && workOrder.deliveredAt > createdAt ? workOrder.deliveredAt : createdAt
+
 const EN_ENCARGOS = {
   cambiar: 'Esta cuenta es de un encargo: se cambia en Encargos.',
   liquidar: 'Se cobra en Encargos, con su forma de pago.',
@@ -82,6 +92,24 @@ export type PorQueNoSeFactura = keyof typeof NO_SE_FACTURA
 export function porQueNoSeFactura(o: Pick<Order, 'workOrderId' | 'paymentStatus' | 'invoicedOutsideAt'>): PorQueNoSeFactura | null {
   if (o.workOrderId && o.paymentStatus !== 'PAID') return o.paymentStatus === 'REFUNDED' ? 'ENCARGO_EN_CEROS' : 'ENCARGO_SIN_PAGAR'
   return o.invoicedOutsideAt ? 'FACTURADA_POR_FUERA' : null
+}
+
+type SuMarca = Pick<Order, 'invoicedOutsideAt' | 'createdAt'>
+
+/** ¿Se marcó cuando la cuenta todavía debía? La base le pone la fecha al quedar pagada. */
+export const marcadaAntesDePagarse = ({ invoicedOutsideAt, createdAt }: SuMarca): boolean =>
+  !!invoicedOutsideAt && invoicedOutsideAt < createdAt
+
+/**
+ * Lo que dicen de ella el archivo del contador y el Excel de ventas. Con abonos pudo facturar sólo el anticipo: se pide revisarla por lo que
+ * se cobró menos lo devuelto (`quedoCents`). La marca no se quita sola, porque se facturaría dos veces.
+ */
+export function queDiceLaMarca(marcadaAntes: boolean, quedoCents: number): string {
+  if (!marcadaAntes) return NO_SE_FACTURA.FACTURADA_POR_FUERA
+  const dice = 'Ya la facturó tu contador, pero se marcó antes de pagarse completa'
+  return quedoCents > 0
+    ? `${dice}: revisa que su factura sea por $${(quedoCents / 100).toFixed(2)}.`
+    : `${dice} y después se devolvió todo: revisa si hay que cancelar su factura.`
 }
 
 /** Con su propia clase: quien contesta lo distingue de los demás 400 de facturación, que siguen como estaban. */

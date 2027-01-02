@@ -3,6 +3,7 @@ import { PaymentEffect, Prisma, PrismaClient } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { utcTs } from '@/utils/sqlDates'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
+import { isSerializationFailure } from '@/utils/serializableRetry'
 import logger from '@/config/logger'
 import { SELECT_MARCA_DE_CUENTA_DE_TARJETAS, esCuentaDeTarjetasSeleccionada } from '@/services/giftCards/giftCardMarks'
 import { isExchangeCreditTenderKind } from '@/services/exchanges/exchangePredicates'
@@ -520,10 +521,15 @@ export async function failClaimedPaymentEffect(
   return result.count === 1
 }
 
+/**
+ * `seRepite`: quien llama corre en SERIALIZABLE y repite el cobro entero si choca (40001). Ese choque sale de aquí: atraparlo dejaba el cobro
+ * guardado y su comisión por revisar. Sin él, todo se queda aquí: un cobro nunca se pierde por su comisión.
+ */
 export async function enqueuePaymentCommissionInTx(
   tx: Prisma.TransactionClient,
   paymentId: string,
   repartirEntre?: string[],
+  { seRepite = false }: { seRepite?: boolean } = {},
 ): Promise<void> {
   const { freezePaymentCommissionInTx } = await import('../dashboard/commission/commission-calculation.service')
   // Optional policy reads must not abort already-captured money; an actual lost
@@ -535,6 +541,7 @@ export async function enqueuePaymentCommissionInTx(
     await restaurarEspera()
     await tx.$executeRawUnsafe('RELEASE SAVEPOINT payment_commission_snapshot')
   } catch (error) {
+    if (seRepite && isSerializationFailure(error)) throw error
     logger.warn('[PAYMENT_EFFECTS] Commission snapshot failed; review effect enqueued', { paymentId, ...rastroDelError(error) })
     await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT payment_commission_snapshot')
     const payment = await tx.payment.findUniqueOrThrow({ where: { id: paymentId }, select: { venueId: true, orderId: true } })

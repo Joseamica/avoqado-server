@@ -1785,6 +1785,7 @@ model Staff {
   workOrdersSold          WorkOrder[]      @relation("WorkOrderSeller")
   workOrdersCreated       WorkOrder[]      @relation("WorkOrderCreatedBy")
   workOrdersCancelled     WorkOrder[]      @relation("WorkOrderCancelledBy")
+  workOrdersDelivered     WorkOrder[]      @relation("WorkOrderDeliveredBy")
   workOrderQuotesCreated  WorkOrderQuote[] @relation("WorkOrderQuoteCreatedBy")
   workOrderQuotesAccepted WorkOrderQuote[] @relation("WorkOrderQuoteAcceptedBy")
   workOrderFilesCreated   WorkOrderFile[]
@@ -5207,6 +5208,9 @@ model Order {
   workOrder         WorkOrder? @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
   /// «Ya la facturó mi contador»: cuándo lo dijeron. Fuera de la factura global y de la autofactura.
   invoicedOutsideAt DateTime?
+
+  /// Encargos: desde cuándo espera en la terminal. Al quedar pagada la quita la base (`cuentaDeEncargoGuard`), no quien cobra.
+  terminalRequestedAt DateTime?
 
   @@unique([venueId, externalId])
   @@unique([rondaTardiaDeId, rondaTardiaAparato])
@@ -24630,6 +24634,13 @@ model WorkOrder {
   promisedTime       String?
   cancelledAt        DateTime?
   cancelReason       String?
+  /// Lo que el cliente ya había pagado antes de usar Avoqado. Sólo dato: no es cobro ni venta; la cuenta abre por lo que falta.
+  receivedBefore     Decimal?         @db.Decimal(10, 2)
+  deliveredAt        DateTime?
+  deliveredByStaffId String?
+  deliveredBy        Staff?           @relation("WorkOrderDeliveredBy", fields: [deliveredByStaffId], references: [id], onDelete: SetNull)
+  /// Entregado debiendo: el día en que quedó de pagar, en la zona de la sucursal.
+  creditDueOn        DateTime?        @db.Date
   version            Int              @default(1)
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt

@@ -11,7 +11,7 @@ import type { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { computePrepaidOutsideSales } from '../dashboard/salesSummaryCobradoPorAdelantado'
 import { BadRequestError } from '../../errors/AppError'
-import { NO_SE_FACTURA } from '../shared/cuentaDeEncargo'
+import { marcadaAntesDePagarse, queDiceLaMarca } from '../shared/cuentaDeEncargo'
 import { sinAbonosDevueltos } from './abonosDevueltos'
 import {
   antesDeLaVentana,
@@ -158,6 +158,8 @@ export interface LoQueSeSabe {
   globales: FacturaDelMes[]
   /** «Ya la facturó tu contador» (encargos). */
   porFuera?: boolean
+  /** Se marcó cuando la cuenta todavía debía. */
+  marcadaAntes?: boolean
   pertenencia: 'SIN_RFC' | 'DOS_RFC' | null
   extraida: boolean
   ticket: TicketGlobal
@@ -184,7 +186,12 @@ export function clasificarVenta(v: LoQueSeSabe): Pick<VentaDelMes, 'estado' | 'f
     const firme = v.globales.find(g => estadoDeFacturaDeLaVenta([g]) === 'VIGENTE')
     return firme ? conFactura('EN_GLOBAL', firme) : revisar(MOTIVOS_DEL_CONTADOR.GLOBAL_EN_DUDA)
   }
-  if (v.porFuera) return { estado: 'FACTURADA', factura: NO_SE_FACTURA.FACTURADA_POR_FUERA, iva: [] }
+  if (v.porFuera) {
+    const dice = queDiceLaMarca(!!v.marcadaAntes, v.cobradoCents - v.devueltoCents)
+    // Sale en el archivo de cada RFC: en los dos como facturada, contaría dos veces.
+    if (v.pertenencia) return revisar(`${dice} ${MOTIVOS_DEL_CONTADOR[v.pertenencia]}`)
+    return v.marcadaAntes ? revisar(dice) : { estado: 'FACTURADA', factura: dice, iva: [] }
+  }
   if (v.devueltoCents >= v.cobradoCents) return { estado: 'DEVUELTA', iva: [] }
   if (!v.ticket.ok && v.ticket.motivo === 'TARJETA_DE_REGALO') return { estado: 'TARJETA_DE_REGALO', iva: [] }
   if (v.pertenencia) return revisar(MOTIVOS_DEL_CONTADOR[v.pertenencia])
@@ -402,6 +409,7 @@ export async function paginaDelContador(p: {
       individuales: o.cfdis,
       globales: o.enGlobales.map(g => g.cfdi),
       porFuera: !!o.invoicedOutsideAt,
+      marcadaAntes: marcadaAntesDePagarse(o),
       pertenencia: dosRfc.has(o.id) ? 'DOS_RFC' : sinRfc.has(o.id) ? 'SIN_RFC' : null,
       extraida: extraidas.has(o.id),
       ticket,

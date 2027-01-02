@@ -1,0 +1,191 @@
+{
+  "id": "id-1",
+  "folio": "E-0001",
+  "status": "ACCEPTED",
+  "version": 3,
+  "createdAt": "2027-01-10T18:00:00.000Z",
+  "customer": {
+    "id": "id-2",
+    "name": "Ana Prueba",
+    "phone": "+525500000002"
+  },
+  "seller": {
+    "id": "id-3",
+    "name": "María Prueba"
+  },
+  "ivaTratamiento": "IVA_16",
+  "promisedOn": "2099-12-31",
+  "promisedTime": "17:00",
+  "link": "https://pay.avoqado.io/encargo/liga-de-prueba",
+  "agreed": {
+    "number": 1,
+    "state": "ACCEPTED",
+    "expired": false,
+    "ivaTratamiento": "IVA_16",
+    "total": 1500,
+    "depositAmount": 1000,
+    "validUntil": "2099-12-31",
+    "promisedOn": "2099-12-31",
+    "promisedTime": "17:00",
+    "terms": null,
+    "sentAt": "2027-01-10T18:01:00.000Z",
+    "acceptedAt": "2027-01-10T18:02:00.000Z",
+    "acceptedVia": "STAFF",
+    "acceptedByName": null,
+    "pieces": [
+      {
+        "itemId": "id-4",
+        "title": "Mesa",
+        "fields": [],
+        "photoIds": [],
+        "lines": [
+          {
+            "concept": "Hechura",
+            "quantity": 1,
+            "unitPrice": 1200,
+            "satProductKey": null,
+            "satUnitKey": null,
+            "amount": 1200
+          },
+          {
+            "concept": "Barniz",
+            "quantity": 2,
+            "unitPrice": 150,
+            "satProductKey": null,
+            "satUnitKey": null,
+            "amount": 300
+          }
+        ],
+        "total": 1500
+      }
+    ]
+  },
+  "pending": null,
+  "draft": null,
+  "items": [
+    {
+      "id": "id-4",
+      "title": "Mesa",
+      "stageId": "id-5",
+      "ready": false
+    }
+  ],
+  "photos": [],
+  "cancelledAt": null,
+  "cancelReason": null,
+  "costsVisible": true,
+  "receivedBefore": 200,
+  "money": {
+    "agreed": 1500,
+    "receivedBefore": 200,
+    "received": 700,
+    "forgiven": 0,
+    "returned": 0,
+    "remaining": 600,
+    "depositMissing": 100,
+    "deliveredAt": null,
+    "dueOn": null,
+    "terminal": {
+      "any": false,
+      "needsUpdate": 0
+    },
+    "atTerminal": null,
+    "accounts": [
+      {
+        "orderId": "id-6",
+        "folio": "E-0001",
+        "additional": false,
+        "state": "OPEN",
+        "total": 1300,
+        "remaining": 600,
+        "saleOn": null,
+        "invoicedOutsideAt": null,
+        "canMarkInvoiced": false
+      }
+    ],
+    "movements": [
+      {
+        "id": "id-7",
+        "kind": "REFUND",
+        "at": "2027-01-10T18:06:00.000Z",
+        "amount": 100,
+        "tip": 0,
+        "method": "BANK_TRANSFER",
+        "by": "María Prueba",
+        "register": null,
+        "manual": false,
+        "correction": false,
+        "of": "id-8",
+        "enteredAmount": 100,
+        "reopened": true,
+        "refundable": 0,
+        "refundWays": [],
+        "correctable": false,
+        "stillOwedAvailable": false,
+        "orderId": "id-6"
+      },
+      {
+        "id": "id-8",
+        "kind": "PAYMENT",
+        "at": "2027-01-10T18:05:00.000Z",
+        "amount": 300,
+        "tip": 0,
+        "method": "BANK_TRANSFER",
+        "by": "María Prueba",
+        "register": null,
+        "manual": true,
+        "note": "La mandó su hermana",
+        "correction": false,
+        "of": null,
+        "enteredAmount": 300,
+        "reopened": false,
+        "refundable": 200,
+        "refundWays": ["CASH", "BANK_TRANSFER"],
+        "correctable": true,
+        "stillOwedAvailable": false,
+        "orderId": "id-6"
+      },
+      {
+        "id": "id-9",
+        "kind": "PAYMENT",
+        "at": "2027-01-10T18:04:00.000Z",
+        "amount": 200,
+        "tip": 0,
+        "method": "CASH",
+        "by": "María Prueba",
+        "register": null,
+        "manual": true,
+        "correction": true,
+        "of": "id-10",
+        "enteredAmount": 200,
+        "reopened": false,
+        "refundable": 200,
+        "refundWays": ["CASH", "BANK_TRANSFER"],
+        "correctable": false,
+        "stillOwedAvailable": false,
+        "orderId": "id-6"
+      },
+      {
+        "id": "id-10",
+        "kind": "PAYMENT",
+        "at": "2027-01-10T18:03:00.000Z",
+        "amount": 300,
+        "tip": 0,
+        "method": "CASH",
+        "by": "María Prueba",
+        "register": null,
+        "manual": true,
+        "correction": false,
+        "of": null,
+        "enteredAmount": 500,
+        "reopened": false,
+        "refundable": 300,
+        "refundWays": ["CASH", "BANK_TRANSFER"],
+        "correctable": true,
+        "stillOwedAvailable": false,
+        "orderId": "id-6"
+      }
+    ]
+  },
+  "actions": ["COLLECT", "DELIVER_OWING", "FORGIVE", "CANCEL_WITH_MONEY"]
+}

@@ -9,6 +9,9 @@ import { folioDeEncargo } from '@/services/workOrders/reglas'
 import type { AjustesInput, BorradorInput, CrearInput, PiezaInput } from '@/services/workOrders/tipos'
 import prisma from '@/utils/prismaClient'
 
+/** Lo que trae una devolución que viene de Encargos, la única puerta (con la terminal) que regresa sus abonos. */
+export const DESDE_ENCARGOS = { encargo: { alTerminar: async () => undefined } }
+
 export const pieza = (cambios: Partial<PiezaInput> = {}): PiezaInput => ({
   title: 'Pieza',
   fields: [],
@@ -112,6 +115,7 @@ export async function cuentaDeEncargo(
         payLater: fiada,
         customerName: encargo.customerName,
         customerPhone: encargo.customerPhone,
+        createdById: encargo.createdByStaffId,
         servedById: encargo.sellerStaffId,
         createdAt: abonos.map(a => a.cuando).sort((a, b) => +a - +b)[0],
         orderCustomers: { create: { customerId, isPrimary: true } },
@@ -158,6 +162,33 @@ export const cerrar = (id: string, cuando: Date, contenido: Prisma.OrderUnchecke
     await tx.order.update({ where: { id }, data: { ...contenido, paymentStatus: 'PAID', status: 'COMPLETED' } })
     await tx.order.update({ where: { id }, data: { createdAt: cuando } })
   })
+
+/** Los servicios ponen la hora de verdad. Cada cosa se hizo entre `desde` y la siguiente; ya cerrado el día, se pasa a su hora. */
+const FECHAS = {
+  Payment: ['createdAt', 'clientCreatedAt', 'horaDelCobro'],
+  Order: ['createdAt'],
+  Shift: ['startTime', 'endTime'],
+  CashDrawerSession: ['openedAt', 'closedAt'],
+  CashDrawerEvent: ['createdAt'],
+  WorkOrder: ['deliveredAt'],
+}
+export const ponerSuHora = (venueId: string, desfase: string, hechas: { desde: Date; hora: string }[]) =>
+  prisma.$transaction(
+    async tx => {
+      await tx.$executeRaw`SELECT set_config('avoqado.encargo', 'on', true)`
+      const enUtc = (d: Date) => `'${d.toISOString().slice(0, 23)}'::timestamp`
+      for (const [i, { desde, hora }] of hechas.entries()) {
+        const [de, a, suHora] = [desde, hechas[i + 1]?.desde ?? new Date(), new Date(`${hora.replace(' ', 'T')}:00${desfase}`)].map(enUtc)
+        for (const [tabla, columnas] of Object.entries(FECHAS))
+          for (const c of columnas)
+            await tx.$executeRawUnsafe(
+              `UPDATE "${tabla}" SET "${c}" = ${suHora} + ("${c}" - ${de}) WHERE "venueId" = $1 AND "${c}" >= ${de} AND "${c}" < ${a}`,
+              venueId,
+            )
+      }
+    },
+    { timeout: 60_000 },
+  )
 
 /** Un movimiento suelto. Negativo y sin más: una devolución que no vuelve a deberse, como la de una venta ya pagada. */
 export const mover = (
@@ -343,3 +374,15 @@ export function escenarioDeEncargos() {
 
   return { sucursal, ajustar, persona, cliente, foto, mandar, aprobar, muchos, limpiar }
 }
+
+/**
+ * Con otras sucursales cobrando al mismo tiempo, la base de pruebas sí contesta «Vuelve a intentarlo»: la persona vuelve a tocar, y es la
+ * misma petición con su misma llave.
+ */
+export const insiste =
+  (hace: () => Promise<unknown>, veces = 5) =>
+  (): Promise<unknown> =>
+    hace().catch(e => {
+      if (e.code !== 'PAYMENT_RETRY_REQUIRED' || !veces) throw e
+      return insiste(hace, veces - 1)()
+    })

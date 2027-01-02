@@ -179,6 +179,7 @@ export const crearEncargoSchema = z.object({
         .max(64)
         .regex(SE_PUEDE_GUARDAR, NO_SE_PUEDE_GUARDAR),
       sellerStaffId: opcional(id).optional(),
+      receivedBefore: numero('lo recibido antes', 2).optional(),
       draft,
     })
     .strict(CAMPO_DE_MAS),
@@ -188,7 +189,7 @@ export const encargoSchema = z.object({ params: encargoParams })
 
 export const guardarBorradorSchema = z.object({ params: encargoParams, body: z.object({ expectedVersion, draft }).strict(CAMPO_DE_MAS) })
 
-/** Quitar el cambio, mandar y hacer otra liga: sólo la versión que se estaba viendo. */
+/** Quitar el cambio, mandar, hacer otra liga y deshacer la entrega: sólo la versión que se estaba viendo. */
 export const soloVersionSchema = z.object({ params: encargoParams, body: z.object({ expectedVersion }).strict(CAMPO_DE_MAS) })
 
 export const aprobarSchema = z.object({
@@ -203,7 +204,88 @@ export const moverFechaSchema = z.object({
 
 export const cancelarSchema = z.object({
   params: encargoParams,
-  body: z.object({ expectedVersion, reason: texto('Escribe por qué se cancela', 500) }).strict(CAMPO_DE_MAS),
+  body: z
+    .object({
+      expectedVersion,
+      reason: texto('Escribe por qué se cancela', 500),
+      keep: numero('lo que se queda el negocio', 2).optional(),
+    })
+    .strict(CAMPO_DE_MAS),
+})
+
+export const recibidoAntesSchema = z.object({
+  params: encargoParams,
+  body: z.object({ expectedVersion, amount: numero('lo recibido antes', 2) }).strict(CAMPO_DE_MAS),
+})
+
+const importeQueSeMueve = numero('el importe', 2).refine(v => v > 0, 'El importe debe ser mayor a 0')
+const cashRegister = z.literal('PRINCIPAL').or(z.string().cuid('Escoge una caja de la lista')).optional()
+
+export const abonarSchema = z.object({
+  params: encargoParams,
+  body: z
+    .object({
+      moneyKey: z.string().uuid('La llave del abono no es válida'),
+      amount: importeQueSeMueve,
+      method: z.enum(['CASH', 'BANK_TRANSFER', 'CREDIT_CARD', 'DEBIT_CARD'], { errorMap: () => ({ message: 'Escoge cómo pagó' }) }),
+      cashRegister,
+      expectedRemaining: numero('lo que falta', 2),
+      note: opcional(texto('Escribe la nota', 200)).optional(),
+    })
+    .strict(CAMPO_DE_MAS),
+})
+
+export const mandarALaTerminalSchema = z.object({
+  params: encargoParams,
+  body: z.object({ expectedVersion, expectedRemaining: numero('lo que falta', 2) }).strict(CAMPO_DE_MAS),
+})
+
+export const regresarSchema = z.object({
+  params: encargoParams.extend({ paymentId: id }),
+  body: z
+    .object({
+      moneyKey: z.string().uuid('La llave de la devolución no es válida'),
+      seenRefundable: numero('lo que queda por regresar', 2),
+      amount: importeQueSeMueve,
+      how: z.enum(['CASH', 'BANK_TRANSFER', 'SAME'], { errorMap: () => ({ message: 'Escoge cómo se lo regresas' }) }),
+      cashRegister,
+      dueOn: dia('el día en que lo paga').optional(),
+    })
+    .strict(CAMPO_DE_MAS),
+})
+
+export const corregirSchema = z.object({
+  params: encargoParams.extend({ paymentId: id }),
+  body: z
+    .object({
+      moneyKey: z.string().uuid('La llave de la corrección no es válida'),
+      seenAmount: numero('lo que decía el abono', 2),
+      actualAmount: numero('cuánto entró', 2),
+      dueOn: dia('el día en que lo paga').optional(),
+    })
+    .strict(CAMPO_DE_MAS),
+})
+
+export const todaviaLoDebeSchema = z.object({
+  params: encargoParams.extend({ refundId: id }),
+  body: z.object({ expectedVersion, dueOn: dia('el día en que lo paga').optional() }).strict(CAMPO_DE_MAS),
+})
+
+export const entregarSchema = z.object({
+  params: encargoParams,
+  body: z
+    .object({ expectedVersion, expectedRemaining: numero('lo que falta', 2), dueOn: dia('el día en que lo paga').optional() })
+    .strict(CAMPO_DE_MAS),
+})
+
+export const perdonarSchema = z.object({
+  params: encargoParams,
+  body: z.object({ expectedVersion, amount: importeQueSeMueve, reason: texto('Escribe por qué se lo perdonas', 500) }).strict(CAMPO_DE_MAS),
+})
+
+export const facturadaPorFueraSchema = z.object({
+  params: encargoParams.extend({ orderId: id }),
+  body: z.object({ outside: z.boolean() }).strict(CAMPO_DE_MAS),
 })
 
 export const piezaSchema = z.object({ params: encargoParams.extend({ itemId: id }) })
@@ -235,7 +317,7 @@ export const listarSchema = z.object({
   params: venueParams,
   query: z
     .object({
-      view: z.enum(['active', 'today', 'tomorrow', 'overdue', 'quoted', 'cancelled', 'all']).default('active'),
+      view: z.enum(['active', 'today', 'tomorrow', 'overdue', 'owed', 'quoted', 'cancelled', 'all']).default('active'),
       stageId: id.optional(),
       q: z.string().trim().max(100, 'Busca con hasta 100 caracteres').regex(SE_PUEDE_GUARDAR, NO_SE_PUEDE_GUARDAR).optional(),
       ...pagina(50),

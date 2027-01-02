@@ -18,6 +18,7 @@ import { SELECT_MARCA_DE_CUENTA_DE_TARJETAS, esCuentaDeTarjetasSeleccionada } fr
 import { esVentaNuevaDeCambio } from '@/services/exchanges/exchangeMarks'
 import { baseDeLealtadDeLaVenta } from './baseDeLealtad'
 import { beneficiarioDeLaVenta } from './beneficiarioDeLaVenta'
+import { CERRADA_SIN_COBRO } from './cuentaDeEncargo'
 
 /** La marca de fila que deja la reapertura (ver `lealtadReabierta.ts`). */
 export { MARCA_LEALTAD_REABIERTA }
@@ -83,7 +84,8 @@ export interface SaleStampCard {
 
 /**
  * Lo que la regla concluye antes de traducirlo al contrato. `OPEN` = cuenta aún no saldada: el sello se decide al saldarla.
- * `NOT_APPLICABLE` (cierre de tarjetas 1a): venta de tarjetas de regalo — comprarlas no suma sellos (R1/B6), usarlas sí.
+ * `NOT_APPLICABLE` (cierre de tarjetas 1a): venta de tarjetas de regalo — comprarlas no suma sellos (R1/B6), usarlas sí —, o lo que se
+ * quedó el negocio de un encargo cancelado.
  */
 export type SaleStampDecision =
   | 'OPEN'
@@ -120,6 +122,8 @@ export interface SaleStampSnapshot {
    * regla tampoco lo promete; la diferencia cobrada sí da puntos (`esElegibleParaLealtad`).
    */
   esVentaNuevaDeCambio: boolean
+  /** Lo que se quedó el negocio de un encargo cancelado: no compró nada, así que ni visita, ni puntos, ni sello. */
+  esCargoPorCancelar?: boolean
 }
 
 const SIN_VENTA = new Set(['CANCELLED', 'DELETED'])
@@ -135,6 +139,7 @@ export function decideSaleStamp(s: SaleStampSnapshot, nowMs: number, opciones: {
   // Cambio de producto: la venta nueva no es una visita nueva y nunca suma sello. No se promete ni se reporta uno (sin motivo:
   // las apps no pintan nada); sus puntos van por `esElegibleParaLealtad`.
   if (s.esVentaNuevaDeCambio) return 'NOT_APPLICABLE'
+  if (s.esCargoPorCancelar) return 'NOT_APPLICABLE'
   // 🔴 Un reembolso de la TPV deja la orden en PAID: se mira el dinero devuelto y la reversa del sello, no sólo el estado.
   if (SIN_VENTA.has(s.status) || s.paymentStatus === 'REFUNDED' || s.reembolsada || s.hasReversal) return 'NOT_PAID'
   if (s.paymentStatus !== 'PAID') return 'OPEN'
@@ -178,6 +183,7 @@ const VENTA_SELECT = {
   tipAmount: true,
   originSystem: true,
   customerId: true,
+  tags: true,
   loyaltyEligibleAt: true,
   loyaltySaleAt: true,
   loyaltyProcessedAt: true,
@@ -248,6 +254,8 @@ function fotoPara(venta: Venta, customerId: string): SaleStampSnapshot {
     settledAt: venta.loyaltyEligibleAt ?? venta.payments[0]?.createdAt ?? null,
     esVentaDeTarjetas: esCuentaDeTarjetasSeleccionada(venta),
     esVentaNuevaDeCambio: venta.esVentaNuevaDeCambio,
+    // La que se perdonó lleva la misma etiqueta, pero con su fecha: ésa sí fue una venta.
+    esCargoPorCancelar: !venta.loyaltyEligibleAt && venta.tags?.includes(CERRADA_SIN_COBRO),
   }
 }
 
@@ -930,6 +938,8 @@ export interface SaleStampPreview {
   decision: SaleStampDecision
   /** Con `NOT_APPLICABLE`: la venta nueva de un cambio (si no, la cuenta de tarjetas de regalo). Lo explica el MCP. */
   esVentaNuevaDeCambio: boolean
+  /** Con `NOT_APPLICABLE`: lo que se quedó el negocio de un encargo cancelado. */
+  esCargoPorCancelar?: boolean
   stampsEnabled: boolean
   /**
    * Tarjeta de sellos, fase 1: con `ELIGIBLE` y los sellos prendidos, si la venta trae algo de lo que da sello (con `false` no suma,
@@ -953,6 +963,7 @@ export async function previewSaleStamp(args: { venueId: string; orderId: string;
     orderNumber: venta.orderNumber,
     decision,
     esVentaNuevaDeCambio: foto.esVentaNuevaDeCambio,
+    esCargoPorCancelar: foto.esCargoPorCancelar,
     stampsEnabled: programa.stampsEnabled,
     ...(decision === 'ELIGIBLE' && programa.stampsEnabled
       ? { qualifies: await ventaCalificaParaSello(prisma, args.venueId, args.orderId, programa) }

@@ -12,6 +12,20 @@ export const DIAS_PARA_USAR_CAJA = 30
 
 export const TIPOS_POS: ReadonlySet<TerminalType> = new Set<TerminalType>(['POS_ANDROID', 'POS_IOS', 'POS_DESKTOP'])
 
+/** ¿La sucursal usa caja? Una de cualquiera de sus cajas: abierta, o abierta o cerrada en los últimos 30 días. */
+export async function usaCaja(
+  db: Pick<Prisma.TransactionClient, 'cashDrawerSession'>,
+  venueId: string,
+  ahora: Date = new Date(),
+): Promise<boolean> {
+  // Prisma guarda y compara UTC real: el corte no depende de la zona de la sesión de la base (Codex r1 #10).
+  const desde = new Date(ahora.getTime() - DIAS_PARA_USAR_CAJA * 24 * 60 * 60 * 1000)
+  return !!(await db.cashDrawerSession.findFirst({
+    where: { venueId, OR: [{ status: 'OPEN' }, { openedAt: { gte: desde } }, { closedAt: { gte: desde } }] },
+    select: { id: true },
+  }))
+}
+
 export async function cajaPorDefectoDelNegocio(
   db: Pick<Prisma.TransactionClient, 'cashDrawerSession'>,
   venueId: string,
@@ -19,11 +33,5 @@ export async function cajaPorDefectoDelNegocio(
   ahora: Date = new Date(),
 ): Promise<{ cashRegisterId: null; sinCaja: boolean }> {
   if (!TIPOS_POS.has(tipo)) return { cashRegisterId: null, sinCaja: false }
-  // Prisma guarda y compara UTC real: el corte no depende de la zona de la sesión de la base (Codex r1 #10).
-  const desde = new Date(ahora.getTime() - DIAS_PARA_USAR_CAJA * 24 * 60 * 60 * 1000)
-  const usada = await db.cashDrawerSession.findFirst({
-    where: { venueId, OR: [{ status: 'OPEN' }, { openedAt: { gte: desde } }, { closedAt: { gte: desde } }] },
-    select: { id: true },
-  })
-  return { cashRegisterId: null, sinCaja: !usada }
+  return { cashRegisterId: null, sinCaja: !(await usaCaja(db, venueId, ahora)) }
 }

@@ -255,6 +255,7 @@ const KDS = 'tests/integration/mobile/outOfStock.test.ts'
 const POS = 'tests/integration/pos-sync/posSyncWriters.atomic.integration.test.ts'
 const CAPTURE = 'tests/integration/fiscal/writerCapture.test.ts'
 const RECONCILE = 'tests/integration/payments/reconcileFromPayments.atomic.integration.test.ts'
+const CONTENIDO = 'tests/integration/workOrders/contenido.integration.test.ts'
 const PAYMENT_GUARD = 'tests/unit/services/shared/paymentShiftClaim.callers.guard.test.ts'
 const REPARTO = 'tests/integration/payments/repartoDescuento.integration.test.ts'
 const QUITAR_CORTESIA = 'tests/integration/payments/quitarCortesiaRegresaDescuento.integration.test.ts'
@@ -318,6 +319,23 @@ const WRITERS: Record<string, Writer> = {
     class: 'METADATA',
     reason:
       'hz:39ee10e9:D9: marks the Order row (UPDATE … SET updatedAt = updatedAt, no value changes) under its own lock, so a payment holding an older snapshot conflicts and rereads who the sale belongs to',
+  },
+  // Encargos: las dos reciben la cuenta tomada por `conEncargo` («Encargos · quien cambia su cuenta», abajo).
+  'src/services/workOrders/contenido.ts#reescribirCuentaEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: [
+      'src/services/workOrders/cambioDePrecio.ts#ajustarCuentaEnTx',
+      'src/services/workOrders/contenido.ts#dejarEnCeroEnTx',
+      'src/services/workOrders/cotizacion.service.ts#cancelar',
+      'src/services/workOrders/cuenta.ts#abrirAdicionalEnTx',
+      'src/services/workOrders/entregar.service.ts#perdonar',
+    ],
+    proof: proof(CONTENIDO, 'reescribirCuentaEnTx', 'dos personas a la vez: una sola cuenta, con los dos'),
+  },
+  'src/services/workOrders/contenido.ts#dejarEnCeroEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: ['src/services/workOrders/cambioDePrecio.ts#ajustarCuentaEnTx', 'src/services/workOrders/cotizacion.service.ts#cancelar'],
+    proof: proof(CONTENIDO, 'dejarEnCeroEnTx', 'con dinero sin regresar: 409 y nada cambia'),
   },
   // ── TPV line and inline-discount writers (T2) ─────────────────────────────────────────────────
   'src/services/tpv/order.tpv.service.ts#addItemsToOrder': {
@@ -416,6 +434,7 @@ const WRITERS: Record<string, Writer> = {
       'src/services/tpv/order.tpv.service.ts#createOrderWithItems',
       'src/services/tpv/order.tpv.service.ts#removeOrderItem',
       'src/services/tpv/order.tpv.service.ts#voidItems',
+      'src/services/workOrders/contenido.ts#reescribirCuentaEnTx',
     ],
     proof: proof(
       REPARTO,
@@ -897,6 +916,7 @@ const WRITERS: Record<string, Writer> = {
       'src/services/exchanges/exchangeTx.ts#finishExchangeInTx',
       // hz:fa9494ad:D14: the arrival account, created by this same transaction (its own insert holds the row).
       'src/services/reservation/createOrderFromReservation.ts#createOrderFromReservation',
+      'src/services/workOrders/contenido.ts#cerrarSinCobroEnTx',
     ],
     proof: [
       ...PAYMENT_LANE('recordOrderPayment'),
@@ -1147,6 +1167,12 @@ const LOCK_HOLDERS: Record<string, string[]> = {
   'src/services/tpv/payment.tpv.service.ts#recordOrderPayment': LOCK,
   // C06/C09: prepared by the single exchange opener below; inherits its complete Order union before Payment/Shift.
   'src/services/exchanges/exchangeTx.ts#finishExchangeInTx': ['const p = prepared', 'if (cardOnly)', 'p.existingCharge!'],
+  // Encargos: reciben la cuenta tomada por `conEncargo` («Encargos · quien cambia su cuenta», abajo).
+  'src/services/workOrders/cambioDePrecio.ts#ajustarCuentaEnTx': [],
+  'src/services/workOrders/contenido.ts#cerrarSinCobroEnTx': [],
+  'src/services/workOrders/cotizacion.service.ts#cancelar': ['conEncargo(', 'conCuenta: true'],
+  'src/services/workOrders/cuenta.ts#abrirAdicionalEnTx': [],
+  'src/services/workOrders/entregar.service.ts#perdonar': ['conEncargo(', 'conCuenta: true'],
   // B2c T5: abrir el vale crea la orden en la MISMA transacción (creación privada, nadie más la ve) y ahí le escribe sus espejos.
   'src/services/mobile/areaTicket.mobile.service.ts#openAreaTicket': ['.order.create('],
 }
@@ -1400,10 +1426,40 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
     markers: NEW_ORDER,
   },
   'src/services/b4bit/b4bit.service.ts#initiateCryptoPayment': { class: 'PRIVATE_CREATION', why: 'new crypto order', markers: NEW_ORDER },
-  'src/services/workOrders/cuenta.ts#abrirCuentaEnTx': {
+  'src/services/workOrders/cuenta.ts#crearCuenta': {
     class: 'PRIVATE_CREATION',
-    why: 'the account of a work order: one nested create of order, lines and customer, never updated afterwards',
+    why: 'the account of a work order, the main one or an addition: one nested create of order, lines and customer',
     markers: NEW_ORDER,
+  },
+  'src/services/workOrders/contenido.ts#cerrarSinCobroEnTx': {
+    class: 'METADATA',
+    why: 'the tag of a work-order account closed without a payment at that moment; its caller holds the account',
+    markers: ['data: { tags: { push: CERRADA_SIN_COBRO } }'],
+  },
+  'src/services/workOrders/devolver.service.ts#fiar': {
+    class: 'METADATA',
+    why: 'payLater only: a work order delivered with a balance, or whose refund is owed again; its caller holds the account',
+    markers: ['data: { payLater: true }'],
+  },
+  'src/services/workOrders/abonar.service.ts#mandarALaTerminal': {
+    class: 'METADATA',
+    why: 'terminalRequestedAt only, under the account lock (conEncargo): the terminal lists it; nothing about the sale changes',
+    markers: ['data: { terminalRequestedAt: new Date() }'],
+  },
+  'src/services/workOrders/abonar.service.ts#quitarDeLaTerminal': {
+    class: 'METADATA',
+    why: 'clears terminalRequestedAt only, under the account lock (conEncargo)',
+    markers: ['data: { terminalRequestedAt: null }'],
+  },
+  'src/services/workOrders/facturaPorFuera.ts#marcarFacturadaPorFuera': {
+    class: 'METADATA',
+    why: '«Ya la facturó tu contador»: only the mark, under the Order lock that the invoice admission and the global also wait for',
+    markers: ['lockExistingOrderForPayment(tx, { venueId, orderId })', 'data: { invoicedOutsideAt: outside ? new Date() : null }'],
+  },
+  'src/services/workOrders/entregar.service.ts#deshacerEntrega': {
+    class: 'METADATA',
+    why: 'payLater only, with the account held by conEncargo: undoing a delivery stops it from being a receivable',
+    markers: ['data: { payLater: false }'],
   },
 }
 
@@ -1537,6 +1593,24 @@ describe('Plan 3b final manifest of the writers the documentary capture depends 
         if (marcas.length === 2) expect(cuerpo.indexOf(marcas[0])).toBeLessThan(cuerpo.indexOf(marcas[1]))
       }
     }
+  })
+
+  it('Encargos · quien cambia su cuenta la trae de `conEncargo`, que la toma antes que el encargo', () => {
+    const W = 'src/services/workOrders'
+    // La reciben y se la pasan entre ellas. Una intermedia nueva va aquí; las demás la piden con `conCuenta`.
+    const HEREDAN = [
+      ...['reescribirCuentaEnTx', 'dejarEnCeroEnTx', 'cerrarSinCobroEnTx'].map(f => `${W}/contenido.ts#${f}`),
+      ...['abrirCuentaEnTx', 'abrirAdicionalEnTx'].map(f => `${W}/cuenta.ts#${f}`),
+      `${W}/devolver.service.ts#debidaEnOtra`,
+      `${W}/cambioDePrecio.ts#ajustarCuentaEnTx`,
+      `${W}/cotizacion.service.ts#aprobarEnTx`,
+    ]
+    // Una devolución ya trae su transacción: las toma con la misma función que usa `conEncargo`.
+    const LA_TOMA = /conEncargo\([^)]*conCuenta: true|tomarCuentaYEncargo\(tx/
+    for (const key of HEREDAN) expect({ key, existe: code.has(key) }).toEqual({ key, existe: true })
+    const nombres = new Set(HEREDAN.map(key => key.split('#')[1]))
+    for (const { callee, owner } of calls.filter(c => nombres.has(c.callee) && !HEREDAN.includes(c.owner)))
+      expect({ callee, owner, tomada: LA_TOMA.test(codeOf(owner)) }).toEqual({ callee, owner, tomada: true })
   })
 
   it('El canje del premio: la cadena (rumbo A, hz:ca384958:D3): la fila sólo se escribe después del candado y los rechazos', () => {
@@ -1839,6 +1913,7 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   // hz:57ef22f9: con `conCuenta`, la cuenta sin cerrar de un encargo antes que el encargo. El mismo presupuesto para quien no la pide: esa
   // transacción también espera a quien ya tiene el encargo.
   'src/services/workOrders/candado.ts#conEncargo': 1,
+  'src/services/workOrders/facturaPorFuera.ts#marcarFacturadaPorFuera': 1,
 }
 
 /** Lock-taking transactions whose wait is governed by their own protocol, pinned verbatim so a change is re-reviewed. */
@@ -2073,6 +2148,8 @@ describe('R11 (Codex r5): quien rearma el dinero de una orden desde sus renglone
     // Rumbo A del combo (hz:ca384958:D3): el ayudante del canje; sus llamadores rechazan la importada en leerElCanjeEnTx antes
     // («El canje del premio: la cadena», en el manifiesto de arriba).
     'src/services/wallet/redeemStampReward.service.ts#escribirLaFilaDelPremioEnTx',
+    // La cuenta de un encargo nace en Avoqado, y ésta sólo acepta una con `workOrderId` (`leer`).
+    'src/services/workOrders/contenido.ts#reescribirCuentaEnTx',
   ])
   // hz:2eb4740a:D14: es automático y no rechaza: su lectura ni siquiera trae las que no nacieron en Avoqado.
   const LAS_SALTA_AL_LEER: Record<string, string> = {

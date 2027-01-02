@@ -24,7 +24,7 @@ jest.mock('@/mcp/guard', () => ({
   }),
 }))
 import { randomUUID } from 'crypto'
-import type { CsdStatus, Order, Prisma } from '@prisma/client'
+import { Prisma, type CsdStatus, type Order, type PaymentMethod } from '@prisma/client'
 import {
   issueCfdiForOrderController,
   quienFacturaLaVentaController,
@@ -44,9 +44,12 @@ import { resolveFiscalProvider } from '@/services/fiscal/fiscalProvider.factory'
 import { ProviderHttpError } from '@/services/fiscal/providers/facturapi.provider'
 import { criterioPagadaPeroAbiertaSql, findPaidButOpenOrders } from '@/services/shared/pagadaPeroAbierta'
 import { ensureDigitalReceiptResponse, reconcileOrderFromPayments, resolveAutofacturaAvailable } from '@/services/tpv/payment.tpv.service'
+import { abonar } from '@/services/workOrders/abonar.service'
 import { crearEncargo } from '@/services/workOrders/borrador.service'
 import { conEncargo } from '@/services/workOrders/candado'
+import { cancelar } from '@/services/workOrders/cotizacion.service'
 import { abrirCuentaEnTx } from '@/services/workOrders/cuenta'
+import { regresarDinero } from '@/services/workOrders/devolver.service'
 import type { RenglonInput, TasaDeEncargo } from '@/services/workOrders/tipos'
 import prisma from '@/utils/prismaClient'
 import { alta, borrador, cerrar, cuentaDeEncargo, escenarioDeEncargos, mover, pieza, reloj } from '../../__helpers__/encargos'
@@ -178,7 +181,8 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
     return n
   }
 
-  type Abono = { importe: number; cuando: Date; terminal?: string }
+  /** Con tarjeta en la terminal del negocio, o con otra forma (`metodo`), que no trae terminal. */
+  type Abono = { importe: number; cuando: Date; terminal?: string; metodo?: PaymentMethod }
   const encargo = async (
     n: Negocio,
     { tasa = 'IVA_16', abonos, ...cuenta }: { tasa?: TasaDeEncargo; total: number; abonos: Abono[]; pagadaEn?: Date; fiada?: boolean },
@@ -190,11 +194,11 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
     })
     return cuentaDeEncargo(await prisma.workOrder.findUniqueOrThrow({ where: { id } }), {
       ...cuenta,
-      abonos: abonos.map(({ importe, cuando, terminal = n.terminal }) => ({
+      abonos: abonos.map(({ importe, cuando, terminal = n.terminal, metodo }) => ({
         importe,
         cuando,
-        metodo: 'CREDIT_CARD',
-        mas: { merchantAccountId: terminal, fundsFlow: 'AVOQADO_PROCESSED' },
+        metodo: metodo ?? 'CREDIT_CARD',
+        mas: metodo ? {} : { merchantAccountId: terminal, fundsFlow: 'AVOQADO_PROCESSED' },
       })),
     })
   }
@@ -304,6 +308,9 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
       ]
       const pagadoPorFuera = await encargo(n, { total: 300, abonos: abono, pagadaEn: a('05-10') })
       await porFuera(pagadoPorFuera.id)
+      // Ya la facturó el contador: prometerle su factura «cuando quede pagado» no se cumpliría.
+      const aMediasPorFuera = await encargo(n, { total: 1000, abonos: abono })
+      await porFuera(aMediasPorFuera.id)
       const cancelado = await enCeros(n, a('05-10'))
       const porQue = async (o: Order) => (await estadoDelQr(o)).autofacturaUnavailable
       const [FALTA_PAGAR, NO_LA_OFRECE] = [{ kind: 'ENCARGO_SIN_PAGAR' }, { kind: 'DISABLED' }]
@@ -312,6 +319,7 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
       // Los otros dos motivos son del negocio: el recibo sigue sin enseñar nada.
       expect(await porQue(cancelado)).toEqual(NO_LA_OFRECE)
       expect(await porQue(pagadoPorFuera)).toEqual(NO_LA_OFRECE)
+      expect(await porQue(aMediasPorFuera)).toEqual(NO_LA_OFRECE)
 
       await prisma.merchantFiscalConfig.updateMany({ where: { venueId: n.venueId }, data: { autofacturaEnabled: false } })
       expect(await porQue(aMedias)).toEqual(NO_LA_OFRECE)
@@ -417,6 +425,50 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
         { totalCents: 100000, status: 'STAMPED' },
       ])
     })
+
+    it.each([
+      [
+        'anticipo grande en efectivo y el resto con tarjeta',
+        'CASH',
+        [
+          ['CASH', 15000],
+          [undefined, 3000],
+        ],
+      ],
+      [
+        'anticipo grande por transferencia y el resto en efectivo',
+        'BANK_TRANSFER',
+        [
+          ['BANK_TRANSFER', 10000],
+          ['CASH', 8000],
+        ],
+      ],
+      [
+        'anticipo chico en efectivo y el resto con tarjeta',
+        'CREDIT_CARD',
+        [
+          ['CASH', 3000],
+          [undefined, 15000],
+        ],
+      ],
+      [
+        'dos en efectivo que juntos pasan a la tarjeta',
+        'CASH',
+        [
+          ['CASH', 5000],
+          [undefined, 8000],
+          ['CASH', 5000],
+        ],
+      ],
+    ] as [string, PaymentMethod, [PaymentMethod | undefined, number][]][])(
+      'dice la forma con que se pagó la mayor parte: %s',
+      async (_caso, forma, cobros) => {
+        const n = await negocio()
+        const abonos = cobros.map(([metodo, importe], i) => ({ metodo, importe, cuando: a(`05-1${i}`) }))
+        const cuenta = await encargo(n, { total: 18000, abonos, pagadaEn: a('05-15') })
+        expect((await loadOrderForCfdiFromDb(cuenta.id))?.paymentMethod).toBe(forma)
+      },
+    )
 
     it('la que quedó en $0 no se factura, y no dice que falta pagarla', async () => {
       const o = await enCeros(await negocio(), a('05-10'))
@@ -594,6 +646,45 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
       await prisma.orderItem.updateMany({ where: { orderId: adicional.id }, data: { productName: texto, ...JOYA } })
       expect((await facturar(await pagar(n, adicional))).http).toBe(201)
       expect(conceptos()).toEqual([{ description: texto, ...JOYA }])
+    })
+
+    it.each([
+      ['antes de cancelar', 'IVA_16', 200],
+      ['antes de cancelar', 'IVA_8', 200],
+      ['ya cancelado', 'IVA_16', 300],
+    ] as const)('abonó $300, le devuelven $100 %s y se factura el cargo al %s', async (_cuando, tasa, cargo) => {
+      jest.useRealTimers()
+      const n = await negocio()
+      await enAjustes(n, HECHURA)
+      const quien = { staffId, verCostos: false, verLiga: false, devolver: true }
+      const draft = borrador({ ivaTratamiento: tasa, pieces: [pieza({ lines: [trabajo('Oro', JOYA)] })] })
+      const { id } = await crearEncargo(n.venueId, alta(await cliente(n.venueId), { draft }), quien)
+      await aprobar(id)
+      const $ = (pesos: number) => new Prisma.Decimal(pesos)
+      const pedido = { moneyKey: randomUUID(), method: 'BANK_TRANSFER' as const, amount: $(300), expectedRemaining: $(500) }
+      const abono = (await abonar(n.venueId, id, pedido, quien)).money!.movements[0].id
+      const devuelve = () => {
+        const regreso = { moneyKey: randomUUID(), seenRefundable: $(300), amount: $(100), how: 'SAME' as const }
+        return regresarDinero(n.venueId, id, abono, regreso, quien)
+      }
+      if (cargo === 200) await devuelve()
+      const { version: expectedVersion } = await prisma.workOrder.findUniqueOrThrow({ where: { id } })
+      await cancelar(n.venueId, id, { expectedVersion, reason: 'x', keep: $(cargo) }, quien)
+      if (cargo === 300) await devuelve()
+
+      const o = await prisma.order.findFirstOrThrow({ where: { workOrderId: id } })
+      expect((await facturar(o)).http).toBe(201)
+      const iva = { type: 'IVA', factor: 'Tasa', rate: tasa === 'IVA_16' ? 0.16 : 0.08, withholding: false }
+      const comun = { quantity: 1, discountCents: 0, objetoImp: '02', taxes: [iva], taxIncluded: true }
+      expect(alPac().items).toEqual([{ ...comun, description: 'Cargo por cancelación', unitPriceCents: cargo * 100, ...HECHURA }])
+      // Lo que ya era venta lleva además su nota, como en cualquier otra.
+      const notas = provider.createCreditNote.mock.calls.map(([nota]) => nota.items)
+      expect(notas).toMatchObject(cargo === 300 ? [[{ ...comun, unitPriceCents: 10000 }]] : [])
+      const taxCents = Math.round(cargo * 100 - (cargo * 100) / (1 + iva.rate))
+      expect(await prisma.cfdi.findFirst({ where: { orderId: o.id, type: 'INGRESO' } })).toMatchObject({
+        totalCents: cargo * 100,
+        taxCents,
+      })
     })
 
     it('en la global sigue la genérica, y al sacarla de ahí para su cliente lleva las suyas y las de Ajustes de hoy', async () => {
@@ -891,6 +982,22 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
       expect(ventas.find(x => x.orderId === falta.id)).toMatchObject({ estado: 'FALTA' })
       expect(resumen).toMatchObject([{ cobradoCents: 200000, facturadoCents: 100000, faltaCents: 100000, revisarCents: 0 }])
       expect(productos).toMatchObject([{ totalCents: 100000 }])
+    })
+
+    it('con dos RFC, la que él ya facturó no cuenta como facturada en el archivo de cada uno: se revisa', async () => {
+      const n = await conContador()
+      // La terminal no tiene RFC elegido.
+      await prisma.merchantFiscalConfig.deleteMany({ where: { venueId: n.venueId } })
+      const { id: otroRfc } = await prisma.fiscalEmisor.create({
+        data: { venueId: n.venueId, rfc: 'BBB010101BBB', legalName: 'ITEST 2', regimenFiscal: '601', lugarExpedicion: '01000' },
+      })
+      const { id } = await encargo(n, { total: 1000, abonos: [{ importe: 1000, cuando: a('05-10') }], pagadaEn: a('05-10') })
+      await porFuera(id)
+      for (const emisorId of [n.emisorId, otroRfc]) {
+        const { ventas, resumen } = await archivo({ ...n, emisorId }, '2026-05')
+        expect(ventas).toMatchObject([{ orderId: id, estado: 'REVISAR', motivo: `${POR_FUERA} ${MOTIVOS_DEL_CONTADOR.SIN_RFC}` }])
+        expect(resumen).toMatchObject([{ cobradoCents: 100000, facturadoCents: 0, faltaCents: 0, revisarCents: 100000 }])
+      }
     })
 
     it('el que se termina de pagar durante la descarga no se cuela', async () => {

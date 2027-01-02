@@ -157,6 +157,14 @@ describe('Encargos: la página del cliente', () => {
         status: 'ACCEPTED',
         itemNoun: 'anillo',
         howToPay: 'Transferencia o efectivo',
+        ready: false,
+        taxIncluded: true,
+        received: 0,
+        forgiven: 0,
+        remaining: 302.03,
+        depositMissing: 100.5,
+        dueOn: null,
+        payments: [],
         promisedOn: '2099-12-31',
         promisedTime: '17:00',
         agreed: {
@@ -278,7 +286,8 @@ describe('Encargos: la página del cliente', () => {
     await aprobar(id)
     await guardar(id, { ...conPrecio(200, 'Segunda'), promisedOn: '2100-01-15', promisedTime: '09:30' })
     await mandar(id)
-    await guardar(id, conPrecio(333, 'Tercera'))
+    // Con centavos: los milisegundos de una fecha podrían traer «333» por casualidad.
+    await guardar(id, conPrecio(333.33, 'Tercera'))
 
     const { body, text } = await ver(token)
     expect(body.data).toMatchObject({
@@ -288,7 +297,7 @@ describe('Encargos: la página del cliente', () => {
       agreed: { number: 1, total: 100, promisedOn: '2099-12-31', promisedTime: null, acceptedByName: null },
       quote: { number: 2, total: 200, approvable: true, promisedOn: '2100-01-15', promisedTime: '09:30', pieces: [{ title: 'Segunda' }] },
     })
-    expect(text).not.toMatch(/Tercera|333/)
+    expect(text).not.toMatch(/Tercera|333\.33/)
 
     const r = await aprobarla(token, 2)
     expect(r.body).toMatchObject({
@@ -296,7 +305,7 @@ describe('Encargos: la página del cliente', () => {
       approvedNumber: 2,
       data: { promisedOn: '2100-01-15', agreed: { number: 2, acceptedByName: NOMBRE }, quote: { number: 2, approvable: false } },
     })
-    expect(r.text).not.toMatch(/Tercera|333/)
+    expect(r.text).not.toMatch(/Tercera|333\.33/)
   })
 
   it('aprobada 1 + borrador 2: enseña la 1, no aprobable, sin decir que hay un cambio', async () => {
@@ -526,7 +535,25 @@ describe('Encargos: la página del cliente', () => {
       expect(Array.isArray(v)).toBe(true)
       v.forEach(leer)
     }
-    llaves(data, 'business', 'folio', 'status', 'itemNoun', 'howToPay', 'promisedOn', 'promisedTime', 'agreed', 'quote')
+    const dinero = ['received', 'forgiven', 'remaining', 'depositMissing']
+    if (data.agreed && data.status === 'CANCELLED') dinero.push('kept', 'returned')
+    llaves(
+      data,
+      ...['business', 'folio', 'status', 'itemNoun', 'howToPay', 'promisedOn', 'promisedTime', 'agreed', 'quote', 'ready', 'taxIncluded'],
+      ...(data.agreed ? [...dinero, 'dueOn', 'payments'] : []),
+    )
+    siONo(data.ready)
+    siONo(data.taxIncluded)
+    if (data.agreed) {
+      for (const k of dinero) numero(data[k])
+      oNulo(dia, data.dueOn)
+      lista(data.payments, p => {
+        llaves(p, 'on', 'label', 'amount')
+        dia(p.on)
+        texto(p.label)
+        numero(p.amount)
+      })
+    }
     expect(data).not.toHaveProperty('costsVisible') // eso habla del permiso de quien abre el panel
     llaves(data.business, 'name', 'logo', 'contactPhone', 'timezone')
     for (const v of [data.business.name, data.business.timezone, data.folio, data.itemNoun]) texto(v)

@@ -10,7 +10,7 @@ import { closeShiftForVenue, getCurrentShift, getShiftsSummary } from '@/service
 import { crearEncargo } from '@/services/workOrders/borrador.service'
 import prisma from '@/utils/prismaClient'
 import { COBROS_DE_60 } from '../../__helpers__/cobrosDeEncargo'
-import { alta, cuentaDeEncargo, escenarioDeEncargos, mover } from '../../__helpers__/encargos'
+import { DESDE_ENCARGOS, alta, cuentaDeEncargo, escenarioDeEncargos, mover } from '../../__helpers__/encargos'
 import { limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
@@ -256,18 +256,18 @@ describe('Encargos: en qué turno es venta', () => {
       const monto = { orderId, amount: pesos, tipAmount, taxAmount: '0', discountAmount: '0' }
       return (await createManualPayment(v, ana, { ...monto, method: 'BANK_TRANSFER', source })).id
     }
-    const devolver = (paymentId: string, pesos: number) =>
-      issueRefund({ venueId: v, paymentId, amount: pesos * 100, reason: 'RETURNED_GOODS', staffId: ana })
+    const devolver = (paymentId: string, pesos: number, desde: Partial<typeof DESDE_ENCARGOS> = {}) =>
+      issueRefund({ ...desde, venueId: v, paymentId, amount: pesos * 100, reason: 'RETURNED_GOODS', staffId: ana })
     const collar = await pagar((await normal(100)).id, '100')
     const { id: orderId } = await encargo({ total: 120 })
     const abono = await pagar(orderId, '60')
     expect(await promedio()).toBe(100)
-    await devolver(abono, 60)
+    await devolver(abono, 60, DESDE_ENCARGOS)
     expect(await promedio()).toBe(100)
     const saldo = await pagar(orderId, '120', '15')
     expect(await promedio()).toBe(110)
     // Ya es venta: lo que se le devuelve baja el promedio, igual que en la de al lado.
-    await devolver(saldo, 135)
+    await devolver(saldo, 135, DESDE_ENCARGOS)
     expect(await promedio()).toBe(50)
     await devolver(collar, 30)
     expect(await promedio()).toBe(35)

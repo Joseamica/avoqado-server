@@ -6,6 +6,8 @@
 
 import prisma from '@/utils/prismaClient'
 import { nombreDeLaClienta } from '@/utils/nombreDeLaClienta'
+import { diaDeLaFecha } from '@/services/workOrders/reglas'
+import { debeDesde, folioDeEncargo } from '../shared/cuentaDeEncargo'
 import { duenoDeLaCuenta, NO_ES_COBRO_DEL_MOMENTO } from '../shared/porCobrar'
 
 /**
@@ -18,8 +20,8 @@ export async function getPayLaterAgingReport(venueId: string) {
   const now = new Date()
 
   // Helper function to calculate days old
-  const daysOld = (date: Date) => {
-    const diffMs = now.getTime() - date.getTime()
+  const daysOld = (cuenta: Parameters<typeof debeDesde>[0]) => {
+    const diffMs = now.getTime() - debeDesde(cuenta).getTime()
     return Math.floor(diffMs / (1000 * 60 * 60 * 24))
   }
 
@@ -51,15 +53,18 @@ export async function getPayLaterAgingReport(venueId: string) {
           number: true,
         },
       },
+      workOrder: { select: { number: true, deliveredAt: true, creditDueOn: true } },
     },
     orderBy: { createdAt: 'asc' }, // Oldest first
   })
+  // La de un encargo se debe desde que se entregó: se ordena por la fecha que se enseña. Las demás quedan como llegaron.
+  payLaterOrders.sort((a, b) => +debeDesde(a) - +debeDesde(b))
 
   // Categorize by age
-  const aging_0_30 = payLaterOrders.filter(o => daysOld(o.createdAt) <= 30)
-  const aging_31_60 = payLaterOrders.filter(o => daysOld(o.createdAt) > 30 && daysOld(o.createdAt) <= 60)
-  const aging_61_90 = payLaterOrders.filter(o => daysOld(o.createdAt) > 60 && daysOld(o.createdAt) <= 90)
-  const aging_90_plus = payLaterOrders.filter(o => daysOld(o.createdAt) > 90)
+  const aging_0_30 = payLaterOrders.filter(o => daysOld(o) <= 30)
+  const aging_31_60 = payLaterOrders.filter(o => daysOld(o) > 30 && daysOld(o) <= 60)
+  const aging_61_90 = payLaterOrders.filter(o => daysOld(o) > 60 && daysOld(o) <= 90)
+  const aging_90_plus = payLaterOrders.filter(o => daysOld(o) > 90)
 
   // Helper to sum remaining balance
   const sumBalance = (orders: typeof payLaterOrders) => orders.reduce((sum, o) => sum + Number(o.remainingBalance), 0)
@@ -76,11 +81,16 @@ export async function getPayLaterAgingReport(venueId: string) {
         total: Number(o.total),
         paidAmount: Number(o.paidAmount),
         remainingBalance: Number(o.remainingBalance),
-        daysOld: daysOld(o.createdAt),
+        daysOld: daysOld(o),
         createdAt: o.createdAt,
         tableName: o.table?.number || null,
         customerId: deQuien?.customerId ?? null,
         customer: deQuien ? { name: nombreDeLaClienta(deQuien.customer) ?? '', phone: deQuien.customer.phone } : null,
+        ...(o.workOrder && {
+          workOrderId: o.workOrderId,
+          folio: folioDeEncargo(o.workOrder.number),
+          dueOn: o.workOrder.creditDueOn && diaDeLaFecha(o.workOrder.creditDueOn),
+        }),
       }
     })
 

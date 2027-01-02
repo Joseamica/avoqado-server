@@ -28,6 +28,8 @@ const EXCEPCIONES: Record<string, string> = {
   // No elige a qué sesión va el efectivo; sólo decide principal o «Ninguna». Filtrar por la principal dejaría en «Ninguna» al POS
   // nuevo de una sucursal que sólo usa otra caja (vc-r1 #11), y la migración `…_varias_cajas_arranque` aplica la misma regla en SQL.
   'services/shared/cajaPorDefecto.ts': 'caja con la que nace un POS: ¿la sucursal usó alguna caja?',
+  // Quien recibe un abono en el panel escoge a cuál de las abiertas entra el efectivo: con más de una, nunca se escoge por él.
+  'services/workOrders/abonar.service.ts': 'encargos: las cajas abiertas para escoger una',
 }
 
 function archivos(dir: string): string[] {

@@ -323,7 +323,12 @@ describe('Encargos: su cuenta no se cambia por fuera', () => {
       const fiada = await normal({ customerId, payLater: true, orderCustomers: { create: { customerId, isPrimary: true } } })
       return { customerId, fiada: fiada.id, deEncargo: deEncargo.id }
     }
-    const soloLaNormal = { settledOrderCount: 1, settledAmount: 100, message: expect.stringContaining('100') }
+    const soloLaNormal = {
+      settledOrderCount: 1,
+      settledAmount: 100,
+      message: expect.stringContaining('100'),
+      pendingInWorkOrders: { count: 1, amount: 60 },
+    }
 
     it('🔴 cobra la normal, se salta la del encargo y no la suma', async () => {
       const { customerId, fiada, deEncargo } = await debeDos()
@@ -341,9 +346,10 @@ describe('Encargos: su cuenta no se cambia por fuera', () => {
         include: { orderAssociations: { include: { order: true } } },
       })
       expect(lista.orderAssociations).toHaveLength(2)
+      for (const { order } of lista.orderAssociations) order.workOrderId = null
       const lectura = jest.spyOn(prisma.customer, 'findFirst').mockResolvedValueOnce(lista)
       try {
-        expect(await settleCustomerBalance(v, customerId, undefined, staffId)).toEqual(soloLaNormal)
+        expect(await settleCustomerBalance(v, customerId, undefined, staffId)).toEqual({ ...soloLaNormal, pendingInWorkOrders: undefined })
       } finally {
         lectura.mockRestore()
       }
