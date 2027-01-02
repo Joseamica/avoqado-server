@@ -3910,7 +3910,7 @@
       },
       {
         "pagina": "android/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
+        "sourceRef": "c3d14e31659a3780db1908e65083e055b80f38e4"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -5510,7 +5510,7 @@
       },
       {
         "pagina": "android/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
+        "sourceRef": "c3d14e31659a3780db1908e65083e055b80f38e4"
       },
       {
         "pagina": "android/recibos/no-imprime-el-ticket",
@@ -5762,7 +5762,7 @@
       },
       {
         "pagina": "android/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
+        "sourceRef": "c3d14e31659a3780db1908e65083e055b80f38e4"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -10012,7 +10012,7 @@
       },
       {
         "pagina": "android/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
+        "sourceRef": "c3d14e31659a3780db1908e65083e055b80f38e4"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -10212,7 +10212,7 @@
       },
       {
         "pagina": "android/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
+        "sourceRef": "c3d14e31659a3780db1908e65083e055b80f38e4"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -10862,7 +10862,7 @@
       },
       {
         "pagina": "android/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
+        "sourceRef": "c3d14e31659a3780db1908e65083e055b80f38e4"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -12748,7 +12748,7 @@
     "avoqado-android:avoqado-web-dashboard/src/locales/es/customerDisplay.json": [
       {
         "pagina": "android/recibos/enviar-recibo-por-whatsapp-o-correo",
-        "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8"
+        "sourceRef": "c3d14e31659a3780db1908e65083e055b80f38e4"
       },
       {
         "pagina": "windows/recibos/enviar-recibo-por-whatsapp-o-correo",
@@ -16264,7 +16264,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/exports.dashboard.controller.ts": [
       {
         "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
-        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/financialConnection.controller.ts": [
@@ -16294,7 +16294,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/sales-summary.dashboard.controller.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/shift.dashboard.controller.ts": [
@@ -16364,7 +16364,7 @@
     "avoqado-web-dashboard:avoqado-server/src/jobs/cfdiGlobal.job.ts": [
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/jobs/jobSchedules.ts": [
@@ -16388,7 +16388,7 @@
     "avoqado-web-dashboard:avoqado-server/src/jobs/nightly-sales-summary.job.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/jobs/online-order-acceptance-expiry.job.ts": [
@@ -16458,13 +16458,13 @@
     "avoqado-web-dashboard:avoqado-server/src/mcp/tools/payments.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/mcp/tools/sales.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/middlewares/checkFeatureAccess.middleware.ts": [
@@ -16518,7 +16518,7 @@
     "avoqado-web-dashboard:avoqado-server/src/middlewares/puedeVerFacturas.ts": [
       {
         "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
-        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/middlewares/validation.ts": [
@@ -16622,7 +16622,7 @@
       },
       {
         "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
-        "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
@@ -16630,7 +16630,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -16742,7 +16742,7 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -16952,11 +16952,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
@@ -17320,7 +17320,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/historialDeCocina.service.ts": [
@@ -17552,11 +17552,11 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryCanales.ts": [
@@ -17568,7 +17568,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryCobradoPorAdelantado.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
@@ -17578,13 +17578,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryExportLabels.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryPoblacion.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/seatReconciliation.service.ts": [
@@ -17674,7 +17674,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/exports/exportadores/ordenes.exportador.ts": [
       {
         "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
-        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/financial-connections/financialConnection.service.ts": [
@@ -17692,7 +17692,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/archivoDelContador.service.ts": [
       {
         "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
-        "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/autofacturaDelTicket.ts": [
@@ -17716,7 +17716,7 @@
       },
       {
         "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
-        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
@@ -17732,11 +17732,11 @@
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/cfdiGlobal.service.ts": [
       {
         "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
-        "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -17762,7 +17762,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/facturaDeLaVenta.ts": [
       {
         "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
-        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/fiscalConfig.service.ts": [
@@ -17772,7 +17772,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/formaDePagoComprobada.service.ts": [
@@ -18660,13 +18660,13 @@
     "avoqado-web-dashboard:avoqado-server/src/utils/diaDeNegocio.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/utils/diaDeNegocioSql.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/utils/zodEnEspanol.ts": [
@@ -18828,7 +18828,7 @@
     "avoqado-web-dashboard:src/components/LeyendaDelCorte.tsx": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:src/components/ManualPaymentDialog/ExternalSourceCombobox.tsx": [
@@ -18910,7 +18910,7 @@
       },
       {
         "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
-        "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
@@ -18918,7 +18918,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -18934,7 +18934,7 @@
       },
       {
         "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
-        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
@@ -19110,11 +19110,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
@@ -19294,11 +19294,11 @@
     "avoqado-web-dashboard:src/components/export-dialog.tsx": [
       {
         "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
-        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:src/components/filters/FilterPillBar.tsx": [
@@ -19473,6 +19473,10 @@
     ],
     "avoqado-web-dashboard:src/hooks/use-rango-de-reporte.ts": [
       {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
+      },
+      {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
         "sourceRef": "96774286b4980dc67afd95cc987c081fd354d397"
       }
@@ -19480,11 +19484,11 @@
     "avoqado-web-dashboard:src/hooks/useDashboardData.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -19508,7 +19512,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -19580,7 +19584,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
@@ -19614,7 +19618,7 @@
     "avoqado-web-dashboard:src/locales/es/cashCloseout.json": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/cfdi.json": [
@@ -19624,7 +19628,7 @@
       },
       {
         "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
-        "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
@@ -19632,7 +19636,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -19648,7 +19652,7 @@
       },
       {
         "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
-        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/commissions.json": [
@@ -19748,11 +19752,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
@@ -19830,7 +19834,7 @@
     "avoqado-web-dashboard:src/locales/es/delivery.json": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/financialConnections.json": [
@@ -19866,7 +19870,7 @@
     "avoqado-web-dashboard:src/locales/es/home.json": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -20072,7 +20076,7 @@
     "avoqado-web-dashboard:src/locales/es/orders.json": [
       {
         "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
-        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
@@ -20092,7 +20096,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/organization.json": [
@@ -20132,7 +20136,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-vendedor",
@@ -20222,11 +20226,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
@@ -20550,7 +20554,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -20566,7 +20570,7 @@
       },
       {
         "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
-        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
@@ -20694,11 +20698,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
@@ -20958,11 +20962,11 @@
       },
       {
         "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
-        "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/CfdiList.tsx": [
@@ -20984,13 +20988,13 @@
       },
       {
         "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
-        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/archivoDelContador.ts": [
       {
         "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
-        "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/cfdiListFilters.ts": [
@@ -21002,7 +21006,7 @@
     "avoqado-web-dashboard:src/pages/Cfdi/components/ArchivoDelContadorDialog.tsx": [
       {
         "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
-        "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/components/CancelCfdiDialog.tsx": [
@@ -21018,7 +21022,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/components/EmisorFormModal.tsx": [
@@ -21028,7 +21032,7 @@
       },
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/components/FormaDePagoDeApp.tsx": [
@@ -21040,13 +21044,13 @@
     "avoqado-web-dashboard:src/pages/Cfdi/components/GlobalDelComercioDialog.tsx": [
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/components/GlobalPeriodosPanel.tsx": [
       {
         "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
-        "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/components/IssueCfdiDialog.tsx": [
@@ -21096,7 +21100,7 @@
     "avoqado-web-dashboard:src/pages/Cfdi/facturasExcel.ts": [
       {
         "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
-        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:src/pages/Commissions/CommissionsPage.tsx": [
@@ -21284,7 +21288,7 @@
     "avoqado-web-dashboard:src/pages/Delivery/components/DeliveryLivePanel.tsx": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:src/pages/GiftCards/components/GiftCardDelivery.tsx": [
@@ -21322,11 +21326,11 @@
     "avoqado-web-dashboard:src/pages/Home.tsx": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -21930,11 +21934,11 @@
     "avoqado-web-dashboard:src/pages/Order/Orders.tsx": [
       {
         "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
-        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:src/pages/Order/components/PackCaseBanner.tsx": [
@@ -22036,7 +22040,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-vendedor",
@@ -22154,13 +22158,13 @@
     "avoqado-web-dashboard:src/pages/Reports/PaymentMethods.tsx": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reports/Refunds.tsx": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
@@ -22176,7 +22180,7 @@
     "avoqado-web-dashboard:src/pages/Reports/SalesByItem.tsx": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reports/SalesSummary.tsx": [
@@ -22186,11 +22190,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
@@ -22210,13 +22214,13 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reports/components/SalesByChannelSection.tsx": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
@@ -23088,7 +23092,7 @@
       },
       {
         "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
-        "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
@@ -23108,7 +23112,7 @@
       },
       {
         "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
-        "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
@@ -23264,11 +23268,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -23444,7 +23448,7 @@
     "avoqado-web-dashboard:src/services/reports/salesSummary.service.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:src/services/reservation.service.ts": [
@@ -23470,17 +23474,17 @@
     "avoqado-web-dashboard:src/utils/dashboard-comparison.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       }
     ],
     "avoqado-web-dashboard:src/utils/datetime.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717"
+        "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",

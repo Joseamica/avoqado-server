@@ -634,7 +634,7 @@
       "gateKind": "FEATURE"
     },
     "android/recibos/enviar-recibo-por-whatsapp-o-correo": {
-      "sha256": "9481a0672b6eb353f045a6fe136abf9b737c9079588d08203c9ab48648983eb8",
+      "sha256": "dc86903aa8cc6ae79ff783cf9b5f22ae1c034ddb949c6189088083a042d51d8e",
       "requiredPermissions": [
         "payments:read"
       ]
@@ -1183,7 +1183,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador": {
-      "sha256": "c949fe737fd0a93370341dd00171ed02b20b4a16f5da263dd62bf29b5acfcf2b",
+      "sha256": "da8846d37359c757619d5a698977c592a78d15eee440f8f523b3eedb23337bc3",
       "requiredPermissions": [
         "cfdi:configure",
         "cfdi:view"
@@ -1203,7 +1203,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/facturas/factura-global-de-lo-que-nadie-facturo": {
-      "sha256": "00af499469c98b2db64c99e27dd97f34c678ae10dcd4683546501d624640cd76",
+      "sha256": "c560bce51fbd4f5f592613cf90123c0aba6c0a0ff497fcf80bfea898d04df979",
       "requiredPermissions": [
         "cfdi:configure"
       ],
@@ -1239,7 +1239,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/facturas/saber-que-ventas-ya-tienen-factura": {
-      "sha256": "ca345e571aaf5a4c0bc2ca385f735535ff137ddbd508746b02bd97f7ca704412",
+      "sha256": "5a1dcf10aebade59bb3b3f77bb8dcae8bf28808bcd645b38c20eb0892671a48e",
       "requiredPermissions": [
         "cfdi:view",
         "orders:read"
@@ -1729,7 +1729,7 @@
       ]
     },
     "dashboard/reportes/comparar-inicio-y-resumen-de-ventas": {
-      "sha256": "3c68f3164e7af98a3fb508f9933612ab27505fe3771d6ebbd9037a74ed9a6db9",
+      "sha256": "cbb683c44ebfafcdb4401b8c2a35fc75224df1290b2390932617d2b574042106",
       "requiredPermissions": [
         "home:read",
         "analytics:read",
@@ -1741,7 +1741,7 @@
       "requiredPermissions": []
     },
     "dashboard/reportes/dia-de-negocio": {
-      "sha256": "d12dea6f967c098da6f8b04b22d9a319d482680562da2582de136e89f0d7d49c",
+      "sha256": "1130d9818326159366c583923c13fab45c4ef15620b48bf92a5d9e970dc28721",
       "requiredPermissions": [
         "home:read",
         "reports:read"

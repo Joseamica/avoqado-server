@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "8fbc999998f858e8f477a25d9bb90a1f1c2a6717",
-  "version": "develop + rama feat/encargos-1a2 (sin publicar)",
+  "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7",
+  "version": "develop (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 715,
+      "linea": 716,
       "cita": "<p className=\"text-sm text-muted-foreground\">{t('newHome.performance.netSales')}</p>"
     },
     {
@@ -31,7 +31,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 720,
+      "linea": 721,
       "cita": "<p className=\"mt-1 text-4xl font-bold tracking-tight\">{dinero(ventas?.netSales)}</p>"
     },
     {
@@ -49,7 +49,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Home.tsx",
-      "linea": 476,
+      "linea": 477,
       "cita": "label: t('newHome.performance.details.discounts'),"
     },
     {
@@ -97,7 +97,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 636,
+      "linea": 637,
       "cita": "\"serviceCosts\": \"Cargos por servicio\","
     },
     {
@@ -133,19 +133,19 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 837,
+      "linea": 838,
       "cita": "\"deferredSales\": \"Sin cobrar\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 709,
+      "linea": 710,
       "cita": "\"unpaidOrdersLabel_other\": \"cuentas\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 640,
+      "linea": 641,
       "cita": "\"deferredSales\": \"Sin cobrar\","
     },
     {
@@ -175,7 +175,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reports.json",
-      "linea": 498,
+      "linea": 499,
       "cita": "\"totalSales\": \"Neto cobrado\","
     },
     {
@@ -187,7 +187,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reports.json",
-      "linea": 644,
+      "linea": 645,
       "cita": "\"tenderCommissions\": \"Comisiones de terceros\","
     },
     {
@@ -211,7 +211,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reports.json",
-      "linea": 653,
+      "linea": 654,
       "cita": "\"alreadyReceived\": \"Ya lo habías recibido\","
     },
     {
@@ -223,7 +223,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 1035,
+      "linea": 1036,
       "cita": "\"apart\": \"Aparte: no entra en «Neto cobrado»\","
     }
   ],
@@ -236,7 +236,7 @@
     {
       "permiso": "analytics:read",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 7114
+      "linea": 7125
     },
     {
       "permiso": "reports:read",
@@ -265,7 +265,7 @@
     {
       "ruta": "Antes: texto Solo hoy",
       "archivo": "src/locales/es/reports.json",
-      "linea": 504
+      "linea": 505
     },
     {
       "ruta": "Antes: Métricas sólo con reportes avanzados",
@@ -285,7 +285,7 @@
     {
       "ruta": "Antes: texto Filtrar por",
       "archivo": "src/locales/es/reports.json",
-      "linea": 780
+      "linea": 781
     },
     {
       "ruta": "Antes: con filtro, Neto cobrado sale de los pagos filtrados",
@@ -305,7 +305,7 @@
     {
       "ruta": "Antes: texto Comercio",
       "archivo": "src/locales/es/reports.json",
-      "linea": 766
+      "linea": 767
     },
     {
       "ruta": "Paso 1: las ventas del Inicio salen del Resumen de ventas",
@@ -320,7 +320,7 @@
     {
       "ruta": "Paso 1: si el desglose no llega (falla, servidor viejo o vacío), «—» con el aviso y «Reintentar» sólo para él",
       "archivo": "src/pages/Home.tsx",
-      "linea": 685
+      "linea": 686
     },
     {
       "ruta": "Paso 2: no entran cuentas canceladas ni borradas; una abierta, sólo si sus cobros ya la cubren",
@@ -340,12 +340,12 @@
     {
       "ruta": "Paso 4: texto de la ayuda de Neto cobrado",
       "archivo": "src/locales/es/reports.json",
-      "linea": 677
+      "linea": 678
     },
     {
       "ruta": "Problema: la descripción de Ventas diferidas",
       "archivo": "src/locales/es/reports.json",
-      "linea": 665
+      "linea": 666
     },
     {
       "ruta": "Problema: Liquidación de hoy (comentario)",
@@ -370,12 +370,12 @@
     {
       "ruta": "Problema: Liquidación de hoy sólo sale con el plan y el permiso",
       "archivo": "src/pages/Home.tsx",
-      "linea": 558
+      "linea": 559
     },
     {
       "ruta": "Paso 1: el desglose va en su propia petición; lo demás del Inicio no lo espera",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 7184
+      "linea": 7195
     },
     {
       "ruta": "Problemas: comparación hasta la misma hora, texto de la leyenda",
@@ -400,12 +400,12 @@
     {
       "ruta": "Antes: cada día va de 4:00 a. m. a 4:00 a. m. (texto de la leyenda)",
       "archivo": "src/locales/es/common.json",
-      "linea": 341
+      "linea": 343
     },
     {
       "ruta": "Antes: la leyenda junto a las fechas del Inicio",
       "archivo": "src/pages/Home.tsx",
-      "linea": 661
+      "linea": 662
     },
     {
       "ruta": "Antes: la leyenda junto a las fechas del Resumen de Ventas",
@@ -460,7 +460,7 @@
     {
       "ruta": "Problema: «Ya lo habías recibido», su ayuda",
       "archivo": "src/locales/es/reports.json",
-      "linea": 688
+      "linea": 689
     },
     {
       "ruta": "Problema: sale sólo si hubo y sin filtros",
