@@ -1457,6 +1457,8 @@ export async function updateCustomerMetrics(
         // Metrics for different orders of the same customer must serialize. Without
         // the row lock, two payments can read the same counters and the later
         // absolute update silently overwrites the earlier one.
+        // NO KEY: con `FOR UPDATE`, quien ya tiene la cuenta y guarda en ella (la base revisa su cliente) se traba con esta métrica, que
+        // espera esa cuenta. Le tocaba a la tarjeta de la terminal, que no se repite sola.
         type Fila = {
           id: string
           venueId: string
@@ -1471,7 +1473,7 @@ export async function updateCustomerMetrics(
             SELECT "id", "venueId", "totalVisits", "totalSpent", "firstVisitAt", "juntadaConId"
             FROM "Customer"
             WHERE "id" = ${id}
-            FOR UPDATE
+            FOR NO KEY UPDATE
           `
           )[0]
         let customer = await leer(customerId)
