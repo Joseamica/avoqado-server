@@ -55,7 +55,7 @@ import prisma from '../../utils/prismaClient'
 import celularesDeCampoRouter from './celularesDeCampo.routes'
 import { duplicateVenueSchema, venueDuplicationOptionsSchema } from '../../schemas/dashboard/venueDuplication.schema'
 import * as venueDuplicationService from '../../services/organization-dashboard/venueDuplication.service'
-import { duenaOConSucursalActiva } from '@/services/access/duenaOConSucursalActiva'
+import { registroQueCuenta } from '@/services/access/registroQueCuenta'
 import { ipDelCliente } from '@/utils/clientIp'
 
 const router = Router()
@@ -220,7 +220,7 @@ async function requireOrgAdmin(req: Request, res: Response, next: NextFunction) 
           organizationId: orgId,
           isActive: true,
           role: { in: ['OWNER', 'ADMIN'] },
-          ...duenaOConSucursalActiva(orgId),
+          ...registroQueCuenta(orgId),
         },
         select: { id: true },
       }),
