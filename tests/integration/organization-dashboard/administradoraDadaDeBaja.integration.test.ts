@@ -211,7 +211,7 @@ describe('la bajan de puesto, con la sesión abierta', () => {
         nivelDelActorEnSucursal: ROLE_HIERARCHY.MANAGER,
         filasDelObjetivo: [{ venueId: n.norte, role: 'ADMIN', active: true }],
         sucursalesPedidas: [],
-        rolQueSeDa: 'ADMIN',
+        rolNuevo: 'ADMIN',
       })
     expect(await quitarleNorte()).toBeNull()
     expect((await cambiar('role', n.orgId, duena, admin, { role: 'MANAGER' })).status).toBe(200)
@@ -229,7 +229,7 @@ describe('la bajan de puesto, con la sesión abierta', () => {
         nivelDelActorEnSucursal: ROLE_HIERARCHY.MANAGER,
         filasDelObjetivo: activas.map(venueId => ({ venueId, role: 'MANAGER', active: true })),
         sucursalesPedidas,
-        rolQueSeDa: 'MANAGER',
+        rolNuevo: 'MANAGER',
       })
     expect(await quedarseCon([n.centro])).toBeNull()
     expect(await quedarseCon([])).toMatchObject({ status: 409, body: { error: 'last_access' } })
