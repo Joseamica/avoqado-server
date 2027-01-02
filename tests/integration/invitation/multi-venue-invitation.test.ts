@@ -91,7 +91,6 @@ const mockPrismaClient = {
     findFirst: jest.fn(),
     findUnique: jest.fn(),
     create: jest.fn(),
-    updateMany: jest.fn(),
     upsert: jest.fn(),
   },
   $transaction: jest.fn(),

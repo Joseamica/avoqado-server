@@ -52,7 +52,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
           findMany: jest.fn().mockResolvedValue([]),
           create: jest.fn().mockResolvedValue({}),
         },
-        staffOrganization: { create: jest.fn().mockResolvedValue({}), update: jest.fn().mockResolvedValue({}), updateMany: jest.fn() },
+        staffOrganization: { create: jest.fn().mockResolvedValue({}), update: jest.fn().mockResolvedValue({}) },
       }
       return cb(tx)
     }),

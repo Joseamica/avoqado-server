@@ -167,7 +167,6 @@ beforeEach(() => {
         : undefined
     return Promise.resolve(fila ? { id: `so-${fila.staffId}`, ...fila } : null)
   }) as any)
-  prismaMock.staffOrganization.updateMany.mockResolvedValue({ count: 0 })
   // La lista: el ADMIN de B con su PIN.
   prismaMock.staffOrganization.findMany.mockResolvedValue([
     {

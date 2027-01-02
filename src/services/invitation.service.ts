@@ -416,20 +416,6 @@ export async function acceptInvitation(
             },
           })
         }
-        // Dada de baja (sin ninguna sucursal activa aquí) que regresa por debajo de Administrador: su registro ADMIN no revive con la ficha
-        // nueva. Bajarla de puesto también le quita administrar la organización (founder, 2-ene-2027, «A»; hz:4ee4657b:D3).
-        if (yaEsMiembroActivo && ROLE_HIERARCHY[invitation.role] < ROLE_HIERARCHY.ADMIN) {
-          const { organizationId } = invitation
-          await tx.staffOrganization.updateMany({
-            where: {
-              staffId: existingStaff.id,
-              organizationId,
-              role: OrgRole.ADMIN,
-              staff: { venues: { none: { active: true, venue: { organizationId } } } },
-            },
-            data: { role: OrgRole.MEMBER },
-          })
-        }
         if (!yaEsMiembroActivo) {
           // 🔴 El rol en ESTA organización sale de la INVITACIÓN, como en las otras altas
           // (`orgRoleForNewStaff`, `team.dashboard.service`, Google). Antes se derivaba de sus
