@@ -66,6 +66,13 @@ describe('faltasDeLosExtras (D13)', () => {
     expect(faltasDeLosExtras([grupo()], [extra('a'), extra('b'), extra('c'), extra('d')])).toEqual([])
   })
 
+  // hz:a66e7173:D18: la TPV deja elegir una en «elige una» aunque el menú importado traiga máximo 0: rechazarla dejaba el producto sin vender.
+  it('«elige una» con máximo 0 (menú importado): una pasa y dos no', () => {
+    const g = grupo({ allowMultiple: false, maxSelections: 0, required: true, minSelections: 1 })
+    expect(faltasDeLosExtras([g], [extra('verde')])).toEqual([])
+    expect(faltasDeLosExtras([g], [extra('verde'), extra('roja')])[0]).toContain('máximo 1')
+  })
+
   it('un opcional con mínimo no se exige (el POS de ANDROID sólo pide el mínimo si el grupo es obligatorio)', () => {
     expect(faltasDeLosExtras([grupo({ required: false, minSelections: 2 })], [])).toEqual([])
   })
@@ -74,8 +81,11 @@ describe('faltasDeLosExtras (D13)', () => {
     expect(faltasDeLosExtras([grupo({ required: true, minSelections: 0 })], [])).toEqual([])
   })
 
-  it('«una sola opción» no se exige: la TPV trata todo grupo como de varias (sólo manda el máximo)', () => {
-    expect(faltasDeLosExtras([grupo({ allowMultiple: false })], [extra('verde'), extra('roja')])).toEqual([])
+  // El DUEÑO pasa el grupo de «varias» a «elige una» desde la tablet: el máximo de antes (3, o ninguno) se queda guardado.
+  it.each([null, 3])('«elige una» es una aunque el máximo guardado sea %s', maxSelections => {
+    const g = grupo({ allowMultiple: false, maxSelections })
+    expect(faltasDeLosExtras([g], [extra('verde')])).toEqual([])
+    expect(faltasDeLosExtras([g], [extra('verde'), extra('roja')])[0]).toContain('máximo 1')
   })
 
   it('una opción repetida sin «repetir» no se rechaza por sí sola (versiones viejas); sólo cuenta para el máximo', () => {
