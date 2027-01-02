@@ -34,6 +34,10 @@ export function textoDeRechazoDeCupon(r: Pick<CouponValidationResult, 'errorCode
       return `Este cupón pide una compra mínima de $${(r.limite ?? 0).toFixed(2)}.`
     case 'CUSTOMER_LIMIT':
       return `Este cliente ya usó este cupón ${r.limite ?? 1} ${r.limite === 1 ? 'vez' : 'veces'}.`
+    case 'CUSTOMER_REQUIRED':
+      return 'Este cupón es sólo para un grupo de clientes. Elige primero al cliente y vuelve a ponerlo.'
+    case 'NOT_IN_CUSTOMER_GROUP':
+      return 'Este cupón es sólo para un grupo de clientes y este cliente no está en él.'
     default:
       return 'Este cupón no es válido.'
   }

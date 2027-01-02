@@ -45,8 +45,8 @@ describe('getOrder del POS — D39: payLater', () => {
 describe('listOrders del POS — D39: payLater en cada fila (la copia sin red de Pedidos)', () => {
   it('lo manda igual que el detalle', async () => {
     prismaMock.order.findMany.mockResolvedValue([
-      orden({ id: 'o1', payLater: true, _count: { items: 1 } }),
-      orden({ id: 'o2', payLater: null, _count: { items: 1 } }),
+      orden({ id: 'o1', payLater: true, _count: { items: 1, promotions: 0 } }),
+      orden({ id: 'o2', payLater: null, _count: { items: 1, promotions: 0 } }),
     ])
     prismaMock.order.count.mockResolvedValue(2)
     prismaMock.$transaction.mockImplementation(async (ops: any) => (Array.isArray(ops) ? Promise.all(ops) : ops(prismaMock)))

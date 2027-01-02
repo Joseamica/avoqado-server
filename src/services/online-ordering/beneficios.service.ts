@@ -698,7 +698,7 @@ async function leerOferta(
           ],
         },
       ],
-      discount: { venueId, active: true, scope: 'ORDER', requiresApproval: false, type: { not: 'COMP' } },
+      discount: { venueId, active: true, scope: { in: ['ORDER', 'CUSTOMER_GROUP'] }, requiresApproval: false, type: { not: 'COMP' } },
     },
     select: { id: true },
   })

@@ -11,7 +11,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.8.1
 sourceRepo: avoqado-tpv
-sourceRef: 82b4f90350a735cc4edbf7f76de26bdc1bd46674
+sourceRef: 735f0d37e3f98e967534d0665dbb79c9ace93e8a
 deviceTested: 2026-12-08
 keywords:
   - el descuento fijo también rebajó el combo
@@ -47,6 +47,7 @@ keywords:
   - poner un cupón en la mesa
   - dónde escribo el código del cupón
   - no me sale el botón cupón
+  - cupón de un grupo de clientes
 ---
 
 ## Antes de empezar
@@ -74,6 +75,7 @@ Es en el cobro de la cuenta de una mesa (después de tocar *Cobrar*; en versione
 - Si en *Aplicar descuento* no ves el botón *Cupón*, la terminal tiene una versión anterior: actualízala o cobra la cuenta sin el cupón.
 - Si *Cupón* sale en gris, tu puesto no puede canjearlo: «Este cupón lo canjea alguien con permiso de cupones» o «Este descuento lo da alguien con permiso de descuentos».
 - Si el código no sirve, sale el motivo y la cuenta queda igual: revisa el código y las condiciones del cupón en el panel.
+- Si dice «Este cupón es sólo para un grupo de clientes. …», la cuenta necesita a su cliente, y que esté en ese grupo (lo agrega el dueño en el panel, en *Clientes* › *Grupos de Clientes*). En *Mesas* de la terminal no se elige al cliente: pónselo a la cuenta desde la tableta o la computadora, en la pestaña *Cliente*, y vuelve a poner el código. Si cambias o quitas al cliente, ese cupón también se quita.
 - Si dice «No pudimos confirmar el cupón. Revisa la cuenta antes de volver a aplicarlo.», mira la cuenta: si el cupón no está, ponlo otra vez.
 - Si un descuento dice «Requiere autorización de gerente», sale apagado: desde la terminal no se aplica, ni con un gerente.
 - Si al tocar un descuento sale «Este descuento no aplica a esta cuenta», la cuenta se queda como estaba: no hay productos a los que le toque (por ejemplo, un descuento de pizzas en una mesa sin pizza), no llega a la compra mínima, no es su día u horario, o ya se acabaron sus usos. Revisa sus condiciones en el panel.
