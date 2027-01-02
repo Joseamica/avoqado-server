@@ -677,7 +677,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "5d92b91272f40fc6c897630be73e5bc014ce406fd4ee7ad4de37dbdba7f9870a",
+      "sha256": "da3d158a3ae48320c3428c7e3bd92646c829f6dcbdadd17543b627fe58c96687",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1096,7 +1096,7 @@
       ]
     },
     "dashboard/cuentas-por-cobrar/liquidar-cuenta-por-cobrar": {
-      "sha256": "e29e2f10989f56e01b07ec8c8c5d0cdc609d33963b808248918c0caa5fdadd8c",
+      "sha256": "c94820419234af0d6bf9f047c4aa07b75c42434ecc1366dfe298bf94a54fc1c3",
       "requiredPermissions": [
         "tpv-reports:pay-later-aging",
         "orders:update"
@@ -3166,7 +3166,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "2e134c3df5f73e9094d19d8077036ebf13ef9bcb1b50d17c4f5eae9c3a380981",
+      "sha256": "869adf1eb7da5da47a41b0adc16b20dab586fccc23b8c8f07850c8f71c1604ae",
       "requiredPermissions": [
         "reservations:update"
       ],

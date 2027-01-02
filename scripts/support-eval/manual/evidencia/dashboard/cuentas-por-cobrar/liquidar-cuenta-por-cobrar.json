@@ -1,91 +1,91 @@
 {
   "pagina": "dashboard/cuentas-por-cobrar/liquidar-cuenta-por-cobrar",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07",
+  "sourceRef": "4f763ccd941dfa3f954e033bca454dfec51655a9",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 113,
+      "linea": 114,
       "cita": "\"title\": \"Reportes\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 114,
+      "linea": 115,
       "cita": "\"payLaterAging\": \"Cuentas por cobrar\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/Reports/PayLaterAging.tsx",
-      "linea": 401,
+      "linea": 477,
       "cita": "<MoreHorizontal className=\"h-4 w-4\" />"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 428,
-      "cita": "\"settle\": \"Liquidar Orden\","
+      "linea": 447,
+      "cita": "\"settle\": \"Liquidar cuenta\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reports/PayLaterAging.tsx",
-      "linea": 415,
+      "linea": 499,
       "cita": "<DropdownMenuItem onClick={() => handleSettleClick(row.original)}>"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 450,
+      "linea": 472,
       "cita": "\"balance\": \"Saldo pendiente\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 452,
+      "linea": 474,
       "cita": "\"notesLabel\": \"Notas (opcional)\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 456,
-      "cita": "\"confirm\": \"Liquidar Orden\","
+      "linea": 478,
+      "cita": "\"confirm\": \"Liquidar cuenta\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 443,
-      "cita": "\"successTitle\": \"Orden Liquidada\","
+      "linea": 463,
+      "cita": "\"successTitle\": \"Cuenta liquidada\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Reports/PayLaterAging.tsx",
-      "linea": 194,
+      "linea": 219,
       "cita": "title: t('payLaterAging.settle.successTitle'),"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reports.json",
-      "linea": 429,
-      "cita": "\"cancel\": \"Cancelar orden\""
+      "linea": 448,
+      "cita": "\"cancel\": \"Cancelar cuenta\""
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reports.json",
-      "linea": 462,
+      "linea": 484,
       "cita": "\"reasonLabel\": \"Motivo\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reports.json",
-      "linea": 466,
-      "cita": "\"confirm\": \"Cancelar orden\","
+      "linea": 488,
+      "cita": "\"confirm\": \"Cancelar cuenta\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reports/PayLaterAging.tsx",
-      "linea": 702,
+      "linea": 791,
       "cita": "cancelOrderMutation.mutate({ orderId: orderToCancel.id, reason: cancelReason.trim() })"
     }
   ],
@@ -93,12 +93,12 @@
     {
       "permiso": "tpv-reports:pay-later-aging",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 306
+      "linea": 315
     },
     {
       "permiso": "tpv-reports:pay-later-aging",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 910
+      "linea": 955
     },
     {
       "permiso": "orders:update",
@@ -108,7 +108,7 @@
     {
       "permiso": "orders:cancel-unpaid",
       "archivo": "src/pages/Reports/PayLaterAging.tsx",
-      "linea": 419
+      "linea": 504
     },
     {
       "permiso": "orders:cancel-unpaid",
@@ -137,67 +137,67 @@
     {
       "ruta": "Antes: la ayuda de la nota",
       "archivo": "src/locales/es/reports.json",
-      "linea": 454
+      "linea": 476
     },
     {
-      "ruta": "Problema: Cancelar orden sólo con permiso, sin pagos y sin mesa",
+      "ruta": "Problema: Cancelar cuenta sólo con permiso, sin pagos y sin mesa",
       "archivo": "src/pages/Reports/PayLaterAging.tsx",
-      "linea": 419
+      "linea": 504
     },
     {
       "ruta": "Problema: no se puede deshacer",
       "archivo": "src/locales/es/reports.json",
-      "linea": 461
+      "linea": 483
     },
     {
       "ruta": "Problema: motivo de 3 o más",
       "archivo": "src/pages/Reports/PayLaterAging.tsx",
-      "linea": 698
+      "linea": 787
     },
     {
       "ruta": "Problema: ya estaba cancelada",
       "archivo": "src/pages/Reports/PayLaterAging.tsx",
-      "linea": 222
+      "linea": 253
     },
     {
       "ruta": "Problema: texto «Ya estaba cancelada»",
       "archivo": "src/locales/es/reports.json",
-      "linea": 470
+      "linea": 492
     },
     {
       "ruta": "Antes: el SERVIDOR pide orders:update para liquidar (el renglón no tiene candado propio)",
       "archivo": "src/pages/Reports/PayLaterAging.tsx",
-      "linea": 415
+      "linea": 499
     },
     {
       "ruta": "Problema: error al liquidar",
       "archivo": "src/pages/Reports/PayLaterAging.tsx",
-      "linea": 205
+      "linea": 236
     },
     {
       "ruta": "Problema: texto «Error» al liquidar",
       "archivo": "src/locales/es/reports.json",
-      "linea": 445
+      "linea": 465
     },
     {
       "ruta": "Problema: la razón del SERVIDOR al liquidar",
       "archivo": "src/pages/Reports/PayLaterAging.tsx",
-      "linea": 206
+      "linea": 237
     },
     {
       "ruta": "Problema: error al cancelar",
       "archivo": "src/pages/Reports/PayLaterAging.tsx",
-      "linea": 224
+      "linea": 255
     },
     {
       "ruta": "Problema: texto «No se canceló»",
       "archivo": "src/locales/es/reports.json",
-      "linea": 472
+      "linea": 494
     },
     {
       "ruta": "Problema: la razón al cancelar",
       "archivo": "src/pages/Reports/PayLaterAging.tsx",
-      "linea": 225
+      "linea": 256
     }
   ],
   "aparato": {
