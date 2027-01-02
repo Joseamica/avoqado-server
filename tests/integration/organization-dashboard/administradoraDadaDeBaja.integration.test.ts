@@ -9,12 +9,14 @@ import bcrypt from 'bcryptjs'
 import express from 'express'
 import request from 'supertest'
 import { OrgRole, StaffRole } from '@prisma/client'
+import { ROLE_HIERARCHY } from '@/lib/permissions'
 import organizationConfigRouter from '@/routes/dashboard/organizationConfig.routes'
 import organizationDashboardRouter from '@/routes/dashboard/organizationDashboard.routes'
 import { hardDeleteTeamMember, removeTeamMember, updateTeamMember } from '@/services/dashboard/team.dashboard.service'
 import { acceptInvitation } from '@/services/invitation.service'
 import { resolveMasterCatalogAccess } from '@/services/master-catalog/masterCatalogAccess.service'
 import { grantVenueAccessForOrg } from '@/services/organization-dashboard/orgVenueAccess.service'
+import { revisarCambioDeSucursales } from '@/services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
 import prisma from '@/utils/prismaClient'
 
 jest.mock('@/middlewares/authenticateToken.middleware', () => ({
@@ -195,6 +197,27 @@ describe('la bajan de puesto, con la sesión abierta', () => {
     expect(await puertas(gerente, n.orgId)).toEqual({ ...CERRADAS, zona: ABIERTAS.zona })
   })
 
+  // El cuarto lector: con su registro ADMIN, la ya bajada a gerente movía de sucursal a una Administradora donde ella nunca ha trabajado.
+  it('🔴 a Gerente ya no le cambia las sucursales a una Administradora', async () => {
+    const n = await negocio()
+    const duena = await persona(n, OrgRole.OWNER, enLasDos(n, StaffRole.OWNER))
+    const admin = await persona(n, OrgRole.ADMIN, [{ venueId: n.centro, role: StaffRole.ADMIN }])
+    const otra = await persona(n, OrgRole.MEMBER, [{ venueId: n.norte, role: StaffRole.ADMIN }])
+    const quitarleNorte = () =>
+      revisarCambioDeSucursales({
+        orgId: n.orgId,
+        staffId: otra,
+        sesion: { userId: admin },
+        nivelDelActorEnSucursal: ROLE_HIERARCHY.MANAGER,
+        filasDelObjetivo: [{ venueId: n.norte, role: 'ADMIN', active: true }],
+        sucursalesPedidas: [],
+        rolQueSeDa: 'ADMIN',
+      })
+    expect(await quitarleNorte()).toBeNull()
+    expect((await cambiar('role', n.orgId, duena, admin, { role: 'MANAGER' })).status).toBe(200)
+    expect(await quitarleNorte()).toMatchObject({ status: 403, body: { error: 'role_above' } })
+  })
+
   it('🔴 en el equipo de cada sucursal: con ser Administradora en una le basta; en ninguna, se cierran', async () => {
     const { n, admin } = await conAdministradora()
     await updateTeamMember(n.centro, await fichaEn(admin, n.centro), { role: StaffRole.CASHIER })
@@ -247,6 +270,7 @@ describe('la bajan de puesto, con la sesión abierta', () => {
 describe('a quien sigue activa no le cambia nada', () => {
   it.each<[string, OrgRole, (n: Negocio) => Array<{ venueId: string; role: StaffRole; active?: boolean }>]>([
     ['la dueña del negocio con sus fichas apagadas', OrgRole.OWNER, n => enLasDos(n, StaffRole.OWNER, false)],
+    ['la administradora que en su sucursal es Propietaria', OrgRole.ADMIN, n => [{ venueId: n.norte, role: StaffRole.OWNER }]],
     [
       'la administradora que en la otra sucursal es cajera',
       OrgRole.ADMIN,

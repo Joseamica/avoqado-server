@@ -11,7 +11,8 @@
  *   1. la persona tiene que ser de ESTA org (fila activa) — 404;
  *   2. al DUEÑO de la org sólo lo toca el dueño de la org (comprobación estricta: `StaffOrganization` OWNER) — 403;
  *   3. nadie toca a alguien de rol mayor que el suyo (cuenta el rol más alto que la persona tiene o TUVO en la org,
- *      porque el `upsert` reactiva filas, y su rol de org OWNER/ADMIN) — 403;
+ *      porque el `upsert` reactiva filas, y su rol de org OWNER/ADMIN) — 403. A quien actúa su registro sólo le suma mientras cuenta
+ *      (`registroQueCuenta`): bajada a gerente puede lo que cualquier gerente (hz:4ee4657b:D3);
  *   3b. y en CADA sucursal que se agrega o se quita, si quien actúa tiene o TUVO ficha ahí, cuenta esa ficha: un ADMIN de
  *      A que en B es gerente no le quita B a la ADMIN de B ni le da B con un rol mayor al suyo de B, como en el «Equipo»
  *      de B (hz:4f44541a:D3). Cuenta también la ficha apagada: si no, bastaba quitarse B uno mismo y repetir. Sin ninguna
@@ -26,6 +27,7 @@
 import prisma from '../../utils/prismaClient'
 import { ROLE_HIERARCHY } from '../../lib/permissions'
 import { esDuenoDeEstaOrganizacionOSuperadmin } from '../access/duenoDeEstaOrganizacion'
+import { registroQueCuenta } from '../access/registroQueCuenta'
 
 export interface RechazoDeSucursales {
   status: 403 | 404 | 409
@@ -63,7 +65,7 @@ export async function revisarCambioDeSucursales(p: {
     prisma.staffOrganization.findFirst({ where: { staffId, organizationId: orgId, isActive: true }, select: { role: true } }),
     prisma.staff.findUnique({ where: { id: staffId }, select: { active: true } }),
     prisma.staffOrganization.findFirst({
-      where: { staffId: sesion.userId, organizationId: orgId, isActive: true },
+      where: { staffId: sesion.userId, organizationId: orgId, isActive: true, ...registroQueCuenta(orgId) },
       select: { role: true },
     }),
     esDuenoDeEstaOrganizacionOSuperadmin(sesion, orgId),

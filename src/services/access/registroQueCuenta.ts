@@ -16,7 +16,7 @@ export const registroQueCuenta = (organizationId: string): Prisma.StaffOrganizat
   return {
     OR: [
       { role: OrgRole.OWNER },
-      { role: OrgRole.ADMIN, ...activaDe({ role: { in: [StaffRole.OWNER, StaffRole.ADMIN] } }) },
+      { role: OrgRole.ADMIN, ...activaDe({ role: { in: [StaffRole.SUPERADMIN, StaffRole.OWNER, StaffRole.ADMIN] } }) },
       { role: { not: OrgRole.ADMIN }, ...activaDe({}) },
     ],
   }
