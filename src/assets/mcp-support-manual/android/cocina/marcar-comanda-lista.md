@@ -36,7 +36,7 @@ Toca *Listo* en la comanda y se quita de la pantalla. Si te equivocas, la regres
 
 ## Pasos
 
-1. En el aparato de la cocina, entra a *Más* › *Pantalla de cocina*. Si pregunta «¿Qué estación es esta pantalla?», elige la que recibe esas comandas.
+1. En el aparato de la cocina, entra a *Más* › *Pantalla de cocina* (en un spa, un estudio o una tienda, *Pantalla de preparación*). Si pregunta «¿Qué estación es esta pantalla?», elige la que recibe esas comandas.
 2. Cuando la comanda salga completa, toca *Listo*. Desaparece de la pantalla al momento.
 3. Si en lugar de *Listo* cada producto tiene su botón, es una cuenta con tiempos: marca cada uno con *Marcar listo*.
 4. Para acabarla de un toque, usa *Terminar comanda* y confirma con *Terminar*: también da por listo lo que espera su tiempo. Si avisa «La caja todavía tiene que liberar: …», eso sigue pendiente: pide que lo liberen.
