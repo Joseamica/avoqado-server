@@ -1041,6 +1041,12 @@
         "settings:manage"
       ]
     },
+    "dashboard/configuracion/bitacora-quien-hizo-que": {
+      "sha256": "8ad46c01e7328991cb163495de45e00a0fc3a952a2381853a8221b59bd91613f",
+      "requiredPermissions": [
+        "activity:read"
+      ]
+    },
     "dashboard/configuracion/comprar-addons-suscripciones": {
       "sha256": "23dd08a3d4d7176a6349b5a8f3cbfe55c888f184d4d6bd750cfd4fb8abf03c69",
       "requiredPermissions": [
