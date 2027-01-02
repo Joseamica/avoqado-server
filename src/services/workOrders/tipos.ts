@@ -191,6 +191,7 @@ export interface MovimientoVista {
   by: string | null
   register: string | null // la caja a la que entró o de la que salió, si fue efectivo
   manual: boolean // anotado a mano: no lo cobró una terminal ni el punto de venta
+  note?: string // la que escribió quien lo anotó, si escribió una. Es del negocio: la liga del cliente no la lleva
   correction: boolean // se anotó mal y se corrigió: no entró ni salió dinero
   of: string | null // el abono original, en toda devolución y en toda corrección, aunque corrija a otra
   enteredAmount: number // cuánto entró de verdad, ya con sus correcciones

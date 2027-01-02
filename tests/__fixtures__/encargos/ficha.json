@@ -134,6 +134,7 @@
         "by": "María Prueba",
         "register": null,
         "manual": true,
+        "note": "La mandó su hermana",
         "correction": false,
         "of": null,
         "enteredAmount": 300,

@@ -96,9 +96,14 @@ describe('Encargos: el dinero en las pantallas', () => {
   const falta = async (id: string) => D((await dinero(id)).remaining)
   const conVersion = async (id: string) => ({ expectedVersion: (await ficha(id)).version })
   /** Contesta el id del abono. */
-  const abona = async (id: string, importe: number, method: Extract<PaymentMethod, 'CASH' | 'BANK_TRANSFER' | 'CREDIT_CARD'> = 'CASH') => {
+  const abona = async (
+    id: string,
+    importe: number,
+    method: Extract<PaymentMethod, 'CASH' | 'BANK_TRANSFER' | 'CREDIT_CARD'> = 'CASH',
+    note?: string,
+  ) => {
     const pesos = { amount: D(importe), expectedRemaining: await falta(id) }
-    return (await abonar(v, id, { moneyKey: randomUUID(), method, ...pesos }, quien())).money!.movements[0].id
+    return (await abonar(v, id, { moneyKey: randomUUID(), method, note, ...pesos }, quien())).money!.movements[0].id
   }
   const corrige = (id: string, abono: string, dice: number, fue: number, dueOn?: string) =>
     corregirAbono(v, id, abono, { moneyKey: randomUUID(), seenAmount: D(dice), actualAmount: D(fue), dueOn }, quien())
@@ -341,6 +346,27 @@ describe('Encargos: el dinero en las pantallas', () => {
       expect(await resumidos(id)).toMatchObject([
         { ...SALIO, of: abono, amount: 300, enteredAmount: 300, correction: false, reopened: true },
         { id: abono, of: null, enteredAmount: 500, refundable: 200, correctable: true },
+      ])
+    })
+
+    it('un abono trae la nota que escribió la cajera; sin nota no trae el campo, y lo que anota el sistema no se enseña', async () => {
+      const id = await encargo()
+      await abona(id, 100)
+      const abono = await abona(id, 300, 'BANK_TRANSFER', 'La mandó su hermana')
+      await corrige(id, abono, 300, 500)
+      await corrige(id, abono, 500, 400)
+      await regresa(id, abono, 300, 50)
+      // La base guarda «Corrección de un abono» en la que baja: es el motivo del sistema.
+      expect(await prisma.payment.count({ where: { venueId: v, processorData: { path: ['note'], string_contains: 'Corrección' } } })).toBe(
+        1,
+      )
+      const { movements } = await dinero(id)
+      expect(movements.map(m => [m.kind, m.correction, m.amount, 'note' in m ? m.note : 'sin el campo'])).toEqual([
+        ['REFUND', false, 50, 'sin el campo'],
+        ['REFUND', true, 100, 'sin el campo'],
+        ['PAYMENT', true, 200, 'sin el campo'],
+        ['PAYMENT', false, 300, 'La mandó su hermana'],
+        ['PAYMENT', false, 100, 'sin el campo'],
       ])
     })
 
@@ -811,7 +837,7 @@ describe('Encargos: el dinero en las pantallas', () => {
       expect(await liga(id)).toMatchObject({ demo: true, howToPay: null, business: { contactPhone: null } })
     })
 
-    it('nunca trae costos, teléfono del cliente, quién cobró, caja, turno ni ids', async () => {
+    it('nunca trae costos, teléfono del cliente, quién cobró, su nota, caja, turno ni ids', async () => {
       const desde = new Date(Date.now() - 60 * 60_000)
       const turno = await prisma.shift.create({ data: { venueId: v, staffId, startTime: desde } })
       const extra = await prisma.cashRegister.create({ data: { venueId: v, name: 'Caja de atrás' } })
@@ -829,7 +855,7 @@ describe('Encargos: el dinero en las pantallas', () => {
       const id = await encargo({ customerId, deposito: 0, mas: { pieces: [pieza({ costs })] } })
       const nota = { amount: D(60), expectedRemaining: await falta(id), note: 'Nota privada', method: 'CASH' as const }
       const { money } = await abonar(v, id, { moneyKey: randomUUID(), ...nota }, quien())
-      expect(money!.movements[0]).toMatchObject({ register: 'Caja de atrás', by: 'Persona Prueba' })
+      expect(money!.movements[0]).toMatchObject({ register: 'Caja de atrás', by: 'Persona Prueba', note: 'Nota privada' })
       await regresa(id, money!.movements[0].id, 60, 10, { how: 'CASH' })
       const guardado = await prisma.workOrder.findUniqueOrThrow({
         where: { id },
@@ -863,7 +889,7 @@ describe('Encargos: el dinero en las pantallas', () => {
     const entregas = { promisedOn: '2099-12-31', promisedTime: '17:00', validUntil: '2099-12-31' }
     const id = await encargo({ deposito: 1000, antes: 200, customerId, mas: { pieces: [mesa], ...entregas } })
     await corrige(id, await abona(id, 300), 300, 500)
-    await regresa(id, await abona(id, 300, 'BANK_TRANSFER'), 300, 100)
+    await regresa(id, await abona(id, 300, 'BANK_TRANSFER', 'La mandó su hermana'), 300, 100)
 
     // Cuándo pasó cada cosa, fijo.
     const a = (minuto: number) => new Date(Date.UTC(2027, 0, 10, 18, minuto))

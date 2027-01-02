@@ -32,6 +32,9 @@ const CAJA_DEL_PAGO = {
 /** No lo cobró una terminal ni el punto de venta. */
 export const seAnotoAMano = (p: Pick<Payment, 'processorData'>) => (p.processorData as Prisma.JsonObject | null)?.manualEntry === true
 
+/** La que escribió quien lo anotó. La `note` de una devolución no se lee: ahí sólo escribe el sistema («Corrección de un abono»). */
+const notaDe = (p: Pick<Payment, 'processorData'>) => (seAnotoAMano(p) ? (p.processorData as { reason?: string }).reason : undefined)
+
 /**
  * La principal no deja su id en el pago: se sabe por la caja abierta que quedó guardada en él, al cobrar o al devolver. Sin ninguna, el
  * efectivo no pasó por una.
@@ -160,6 +163,7 @@ function movimientosDe(
     const esRegreso = isRefundPayment(p)
     const original = originales.get(p.id)!
     const esOriginal = original === p
+    const note = notaDe(p)
     // Lo que de ese cobro, y no de sus correcciones, deja regresar «Regresar»: venta y propina.
     const yaSalio = centavosYaDevueltos({ processorData: p.processorData })
     const queda = esRegreso ? 0 : Math.max(0, p.amount.plus(p.tipAmount).times(100).toNumber() - yaSalio)
@@ -173,6 +177,7 @@ function movimientosDe(
       by: nombreDeLaClienta(p.processedBy),
       register: cajaDe(p),
       manual: seAnotoAMano(p),
+      ...(note && { note }),
       correction: !!(corrige || correccion),
       of: esOriginal ? null : original.id,
       enteredAmount: (entro.get(p.id) ?? p.amount).abs().toNumber(),

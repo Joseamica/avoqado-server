@@ -104,6 +104,7 @@ describe('Encargos: abonar', () => {
         by: 'Persona Prueba',
         register: null,
         manual: true,
+        note: 'Anticipo',
         correction: false,
         of: null,
         enteredAmount: 300,
@@ -132,7 +133,10 @@ describe('Encargos: abonar', () => {
         remaining: 0,
         ...sinMas,
         accounts: [{ ...ella, state: 'PAID', remaining: 0, saleOn: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) }],
-        movements: [{ ...transferencia, amount: 700, enteredAmount: 700, refundable: 700, method: 'CREDIT_CARD' }, transferencia],
+        movements: [
+          { ...transferencia, note: undefined, amount: 700, enteredAmount: 700, refundable: 700, method: 'CREDIT_CARD' },
+          transferencia,
+        ],
       })
       expect(await cuentas(id)).toMatchObject([{ id: cuenta.id, paymentStatus: 'PAID', status: 'COMPLETED' }])
       expect(await enElHistorial(id)).toEqual([
