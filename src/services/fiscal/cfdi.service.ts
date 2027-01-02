@@ -515,6 +515,9 @@ export interface IssueReceptor {
   email?: string
 }
 
+/** `motivo`: el tipo de pago de la mayor parte no tiene su forma del SAT, y cuál es. */
+type FormaDeLaFactura = { paymentMethod: PaymentMethod; tenderSatFormaPago?: string | null; motivo?: string }
+
 export interface LoadedOrderBundle {
   venueId: string
   venueSlug: string
@@ -541,7 +544,7 @@ export interface LoadedOrderBundle {
    * hz:57ef22f9:D13: sólo si la venta tuvo devoluciones, la forma de la mayor parte de lo que QUEDÓ pagado. Cuál de las dos lleva una factura
    * lo dice `formaDeLaFactura`.
    */
-  formaDeLoQueQuedo?: { paymentMethod: PaymentMethod; tenderSatFormaPago: string | null }
+  formaDeLoQueQuedo?: FormaDeLaFactura
   metodoPago: 'PUE' | 'PPD'
   subtotalCents: number
   taxCents: number
@@ -576,10 +579,8 @@ export interface LoadedOrderBundle {
  * La forma de pago de una factura por `totalCents`: si es por menos de lo cobrado (salió sin lo devuelto: F6, la extracción de una global y sus
  * sustitutas), la de lo que quedó pagado; si es por el total (con su nota, o la devolución llegó después), la de todo lo cobrado.
  */
-export const formaDeLaFactura = (
-  b: LoadedOrderBundle,
-  totalCents: number,
-): Pick<LoadedOrderBundle, 'paymentMethod' | 'tenderSatFormaPago'> => (totalCents < (b.paidCents ?? 0) && b.formaDeLoQueQuedo) || b
+export const formaDeLaFactura = (b: LoadedOrderBundle, totalCents: number): FormaDeLaFactura =>
+  (totalCents < (b.paidCents ?? 0) && b.formaDeLoQueQuedo) || b
 
 export interface IssueCfdiDeps {
   findExistingCfdi: (idempotencyKey: string) => Promise<any | null>
@@ -1224,7 +1225,7 @@ export async function emitirConEntrada(
           relation: { tipoRelacion: '04', relatedUuids: [sustitucion!.uuid] },
         },
       })
-      reasons = validar(entrada)
+      reasons = [...(forma.motivo ? [forma.motivo] : []), ...validar(entrada)]
     } else if (admitido.extraccion) {
       // Una venta que salió de su global sólo se sustituye desde una factura que salió de esa extracción.
       if (sustitucion) throw new ConflictError('La entrada fiscal de esta factura requiere revisión de soporte.')
@@ -2901,9 +2902,10 @@ export async function loadOrderForCfdiFromDb(
   // La mayor parte se cobró con un tipo de pago al que le falta su forma: no se adivina con la de la terminal (la global tampoco lo hace).
   if (porForma !== pay && porForma.tenderType && isFormaPagoAmbiguous(porForma.method, porForma.tenderSatFormaPago))
     return sin('FORMA_DE_PAGO_SIN_SAT', tipoQueMasSuma(ganadores))
-  const [quedo] = order.payments.some(pp => pp.type === 'REFUND')
+  const quedaron = order.payments.some(pp => pp.type === 'REFUND')
     ? deLaMayorParte(await loQueQuedoPagado(db, order.venueId, orderId, pays))
     : []
+  const [quedo] = quedaron
   return {
     venueId: order.venueId,
     venueSlug: order.venue.slug,
@@ -2914,7 +2916,17 @@ export async function loadOrderForCfdiFromDb(
     paymentMethod: porForma.method,
     tenderSatFormaPago: porForma.tenderSatFormaPago ?? null,
     metodoPago: 'PUE', // POS = PUE (PPD/REP deferred)
-    ...(quedo ? { formaDeLoQueQuedo: { paymentMethod: quedo.method, tenderSatFormaPago: quedo.tenderSatFormaPago ?? null } } : {}),
+    ...(quedo
+      ? {
+          formaDeLoQueQuedo: {
+            paymentMethod: quedo.method,
+            tenderSatFormaPago: quedo.tenderSatFormaPago ?? null,
+            ...(quedo.tenderType && isFormaPagoAmbiguous(quedo.method, quedo.tenderSatFormaPago)
+              ? { motivo: TEXTOS_NO_FACTURABLE.FORMA_DE_PAGO_SIN_SAT(tipoQueMasSuma(quedaron)) }
+              : {}),
+          },
+        }
+      : {}),
     subtotalCents,
     taxCents,
     paidCents,

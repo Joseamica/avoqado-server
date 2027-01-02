@@ -783,6 +783,7 @@ export function facturaDeRemanentes(
   const reasons = [...previos]
   const paidCents = Object.values(b.bruto).reduce((s, c) => s + (c ?? 0), 0) // B10: lo extraído, no lo cobrado de la orden
   const forma = formaDeLaFactura(bundle, paidCents)
+  if (forma.motivo) reasons.push(forma.motivo)
   // B11 / C3-P8: el payload de la factura individual de HOY (el mismo que arma `capturarEntrada`) da las claves; su dinero no se usa.
   let venta: CreateInvoiceParams
   try {

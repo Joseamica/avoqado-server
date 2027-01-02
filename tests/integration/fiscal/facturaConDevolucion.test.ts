@@ -189,6 +189,8 @@ describe('F6 · facturar desde Pedidos una venta que tuvo devolución', () => {
   afterAll(async () => {
     if (!venueId) return
     await limpiarVentas()
+    await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
+    await prisma.venueTenderType.deleteMany({ where: { venueId } })
     await prisma.staff.deleteMany({ where: { id: { in: [s1].filter(Boolean) } } })
     await prisma.product.deleteMany({ where: { venueId } })
     await prisma.menuCategory.deleteMany({ where: { venueId } })
@@ -482,6 +484,18 @@ describe('F6 · facturar desde Pedidos una venta que tuvo devolución', () => {
       await emitRefundCreditNote({ venueId, refundPaymentId: pan.id, sandbox: true })
       expect((await facturar(v.t.id)).status).toBe('STAMPED')
       expect(await facturaDe(v.t.id)).toMatchObject({ totalCents: 20000, formaPago: '04' })
+    })
+
+    it('🔴 lo que queda es sobre todo un tipo de pago propio sin su forma del SAT: se detiene y dice cuál', async () => {
+      const v = await ventaMixta({ efectivo: 180, tarjeta: 320 })
+      const vales = await prisma.venueTenderType.create({
+        data: { venueId, name: 'Vales D13', normalizedName: 'vales d13', baseMethod: 'OTHER' },
+      })
+      await prisma.payment.update({ where: { id: v.efectivo }, data: { method: 'OTHER', tenderTypeId: vales.id } })
+      await devolverElPan(v.t, v.tarjeta)
+      const r = await facturar(v.t.id)
+      expect(r).toMatchObject({ status: 'VALIDATION_FAILED', reasons: expect.arrayContaining([expect.stringContaining('«Vales D13»')]) })
+      expect(provider.createInvoice).not.toHaveBeenCalled()
     })
 
     it('🔴 salió completa de la global y DESPUÉS se devuelve el pan: su sustituta sigue por el total ⇒ todo lo cobrado, efectivo', async () => {
