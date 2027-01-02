@@ -2875,13 +2875,16 @@ export async function loadOrderForCfdiFromDb(
   // r1 B-2 (Anexo 20, spec §7): en una cuenta con cobro con SALDO, la forma del CFDI es la de MAYOR importe, con la MISMA regla que la
   // global; `pay` sigue siendo sólo quien resuelve el emisor (el cobro con comercio, arriba): $500 de saldo + $100 con tarjeta ⇒ 01.
   // Con saldo de regalo, crédito de cambio o un tipo de pago propio (hz:e1c9f36f:D4: pedido pagado en parte en la app y en parte en efectivo
-  // o con la terminal) gana la mayor forma; sin ellos se conserva la forma de siempre.
-  const ganaLaMayor = pays.some(
-    pp =>
-      isGiftCardTenderKind(pp.tenderType?.systemKind) ||
-      isExchangeCreditTenderKind(pp.tenderType?.systemKind) ||
-      (pp.method === 'OTHER' && !!pp.tenderType),
-  )
+  // o con la terminal) gana la mayor forma; sin ellos se conserva la forma de siempre. Un encargo, siempre la mayor: lo normal es que su
+  // anticipo y su saldo se paguen distinto.
+  const ganaLaMayor =
+    !!order.workOrderId ||
+    pays.some(
+      pp =>
+        isGiftCardTenderKind(pp.tenderType?.systemKind) ||
+        isExchangeCreditTenderKind(pp.tenderType?.systemKind) ||
+        (pp.method === 'OTHER' && !!pp.tenderType),
+    )
   const ganadores = ganaLaMayor ? formaGanadoraDeCobros(pays).pagos : []
   const porForma = ganadores[0] ?? pay
   // La mayor parte se cobró con un tipo de pago al que le falta su forma: no se adivina con la de la terminal (la global tampoco lo hace).

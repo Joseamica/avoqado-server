@@ -24,7 +24,7 @@ jest.mock('@/mcp/guard', () => ({
   }),
 }))
 import { randomUUID } from 'crypto'
-import { Prisma, type CsdStatus, type Order } from '@prisma/client'
+import { Prisma, type CsdStatus, type Order, type PaymentMethod } from '@prisma/client'
 import {
   issueCfdiForOrderController,
   quienFacturaLaVentaController,
@@ -181,7 +181,8 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
     return n
   }
 
-  type Abono = { importe: number; cuando: Date; terminal?: string }
+  /** Con tarjeta en la terminal del negocio, o con otra forma (`metodo`), que no trae terminal. */
+  type Abono = { importe: number; cuando: Date; terminal?: string; metodo?: PaymentMethod }
   const encargo = async (
     n: Negocio,
     { tasa = 'IVA_16', abonos, ...cuenta }: { tasa?: TasaDeEncargo; total: number; abonos: Abono[]; pagadaEn?: Date; fiada?: boolean },
@@ -193,11 +194,11 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
     })
     return cuentaDeEncargo(await prisma.workOrder.findUniqueOrThrow({ where: { id } }), {
       ...cuenta,
-      abonos: abonos.map(({ importe, cuando, terminal = n.terminal }) => ({
+      abonos: abonos.map(({ importe, cuando, terminal = n.terminal, metodo }) => ({
         importe,
         cuando,
-        metodo: 'CREDIT_CARD',
-        mas: { merchantAccountId: terminal, fundsFlow: 'AVOQADO_PROCESSED' },
+        metodo: metodo ?? 'CREDIT_CARD',
+        mas: metodo ? {} : { merchantAccountId: terminal, fundsFlow: 'AVOQADO_PROCESSED' },
       })),
     })
   }
@@ -424,6 +425,50 @@ describe('Encargos: cuándo se factura y qué cierra el barrido', () => {
         { totalCents: 100000, status: 'STAMPED' },
       ])
     })
+
+    it.each([
+      [
+        'anticipo grande en efectivo y el resto con tarjeta',
+        'CASH',
+        [
+          ['CASH', 15000],
+          [undefined, 3000],
+        ],
+      ],
+      [
+        'anticipo grande por transferencia y el resto en efectivo',
+        'BANK_TRANSFER',
+        [
+          ['BANK_TRANSFER', 10000],
+          ['CASH', 8000],
+        ],
+      ],
+      [
+        'anticipo chico en efectivo y el resto con tarjeta',
+        'CREDIT_CARD',
+        [
+          ['CASH', 3000],
+          [undefined, 15000],
+        ],
+      ],
+      [
+        'dos en efectivo que juntos pasan a la tarjeta',
+        'CASH',
+        [
+          ['CASH', 5000],
+          [undefined, 8000],
+          ['CASH', 5000],
+        ],
+      ],
+    ] as [string, PaymentMethod, [PaymentMethod | undefined, number][]][])(
+      'dice la forma con que se pagó la mayor parte: %s',
+      async (_caso, forma, cobros) => {
+        const n = await negocio()
+        const abonos = cobros.map(([metodo, importe], i) => ({ metodo, importe, cuando: a(`05-1${i}`) }))
+        const cuenta = await encargo(n, { total: 18000, abonos, pagadaEn: a('05-15') })
+        expect((await loadOrderForCfdiFromDb(cuenta.id))?.paymentMethod).toBe(forma)
+      },
+    )
 
     it('la que quedó en $0 no se factura, y no dice que falta pagarla', async () => {
       const o = await enCeros(await negocio(), a('05-10'))
