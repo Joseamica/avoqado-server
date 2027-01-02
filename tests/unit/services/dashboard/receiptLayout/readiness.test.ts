@@ -13,8 +13,9 @@ import prisma from '@/utils/prismaClient'
 const mock = prisma as unknown as {
   venue: { findUnique: jest.Mock }
   terminal: { findMany: jest.Mock }
+  $queryRaw: jest.Mock
 }
-const salud = (appVersionCode: number, appVersion: string) => [{ appVersionCode, appVersion }]
+const sinSalud = { appVersionCode: null, appVersion: null }
 
 describe('getReceiptReadiness', () => {
   beforeEach(() => jest.clearAllMocks())
@@ -45,16 +46,16 @@ describe('getReceiptDevices', () => {
   beforeEach(() => jest.clearAllMocks())
 
   it('🔴 versión DESCONOCIDA cuenta como "no soporta" (conservador)', async () => {
-    mock.terminal.findMany.mockResolvedValue([{ name: 'Caja 1', type: 'POS_ANDROID', brand: null, healthMetrics: [] }])
+    mock.$queryRaw.mockResolvedValue([{ name: 'Caja 1', type: 'POS_ANDROID', brand: null, version: null, ...sinSalud }])
     const r = await getReceiptDevices('v1')
     expect(r.supporting).toBe(0)
     expect(r.notSupporting).toEqual([{ name: 'Caja 1', platform: 'POS_ANDROID', brand: null, appVersion: null }])
   })
 
   it('una versión por debajo del mínimo no soporta; una por encima sí', async () => {
-    mock.terminal.findMany.mockResolvedValue([
-      { name: 'Vieja', type: 'POS_DESKTOP', brand: null, healthMetrics: salud(10, '2.8.7') },
-      { name: 'Nueva', type: 'POS_DESKTOP', brand: null, healthMetrics: salud(Number.MAX_SAFE_INTEGER, '9.9.9') },
+    mock.$queryRaw.mockResolvedValue([
+      { name: 'Vieja', type: 'POS_DESKTOP', brand: null, appVersionCode: 10, appVersion: '2.8.7' },
+      { name: 'Nueva', type: 'POS_DESKTOP', brand: null, appVersionCode: Number.MAX_SAFE_INTEGER, appVersion: '9.9.9' },
     ])
     const r = await getReceiptDevices('v1')
     expect(r.supporting).toBe(1)
@@ -62,33 +63,23 @@ describe('getReceiptDevices', () => {
   })
 
   it('un venue sin aparatos no es un error: cero y lista vacía', async () => {
-    mock.terminal.findMany.mockResolvedValue([])
+    mock.$queryRaw.mockResolvedValue([])
     await expect(getReceiptDevices('v1')).resolves.toEqual({ supporting: 0, notSupporting: [] })
   })
 
-  it('🔴 sólo se consultan los tipos que INTERPRETAN la receta: ni impresoras ni KDS', async () => {
-    mock.terminal.findMany.mockResolvedValue([])
+  // Qué aparatos entran y cuál latido manda: `tests/integration/dashboard/receiptDevices.integration.test.ts`, contra la base de verdad.
+  it('🔴 no le pide a Prisma el historial de salud: su `take: 1` en una lista baja todos los latidos (hz:57ef22f9:D12)', async () => {
+    mock.$queryRaw.mockResolvedValue([])
     await getReceiptDevices('v1')
-    const consulta = mock.terminal.findMany.mock.calls[0][0]
-    expect(consulta.where.type.in).toEqual(['TPV_ANDROID', 'TPV_IOS', 'POS_ANDROID', 'POS_IOS', 'POS_DESKTOP'])
-    expect(consulta.where.venueId).toBe('v1')
-    // Lista acotada: un venue con cientos de aparatos no puede tumbar el endpoint.
-    expect(consulta.take).toBeLessThanOrEqual(200)
-  })
-
-  it('🔴 toma la salud MÁS RECIENTE (TerminalHealth es histórico, no una fila por aparato)', async () => {
-    mock.terminal.findMany.mockResolvedValue([])
-    await getReceiptDevices('v1')
-    const consulta = mock.terminal.findMany.mock.calls[0][0]
-    expect(consulta.select.healthMetrics).toMatchObject({ take: 1, orderBy: { createdAt: 'desc' } })
+    expect(mock.terminal.findMany).not.toHaveBeenCalled()
+    expect(mock.$queryRaw).toHaveBeenCalledTimes(1)
   })
 
   it('🔴 la lista dice la MARCA del aparato: «TPV_ANDROID» no distingue una PAX de una Nexgo', async () => {
-    mock.terminal.findMany.mockResolvedValue([
-      { name: 'Terminal 2', type: 'TPV_ANDROID', brand: 'Nexgo', healthMetrics: salud(107, '2.9.2') },
+    mock.$queryRaw.mockResolvedValue([
+      { name: 'Terminal 2', type: 'TPV_ANDROID', brand: 'Nexgo', appVersionCode: 107, appVersion: '2.9.2' },
     ])
     const r = await getReceiptDevices('v1')
-    expect(mock.terminal.findMany.mock.calls[0][0].select.brand).toBe(true)
     expect(r.notSupporting).toEqual([{ name: 'Terminal 2', platform: 'TPV_ANDROID', brand: 'NEXGO', appVersion: '2.9.2' }])
   })
 })
@@ -183,12 +174,11 @@ describe('capacidad de las tablets por nombre de versión (Terminal.version)', (
   })
 
   it('getReceiptDevices usa Terminal.version para las tablets y la enseña en la lista', async () => {
-    mock.terminal.findMany.mockResolvedValue([
-      { name: 'Sunmi', type: 'POS_ANDROID', brand: 'Sunmi', version: '2.19.0', healthMetrics: [] },
-      { name: 'iPad', type: 'POS_IOS', brand: null, version: '1.10.2', healthMetrics: [] },
+    mock.$queryRaw.mockResolvedValue([
+      { name: 'Sunmi', type: 'POS_ANDROID', brand: 'Sunmi', version: '2.19.0', ...sinSalud },
+      { name: 'iPad', type: 'POS_IOS', brand: null, version: '1.10.2', ...sinSalud },
     ])
     const r = await getReceiptDevices('v1', env)
-    expect(mock.terminal.findMany.mock.calls[0][0].select.version).toBe(true)
     expect(r.supporting).toBe(1)
     expect(r.notSupporting).toEqual([{ name: 'iPad', platform: 'POS_IOS', brand: null, appVersion: '1.10.2' }])
   })
