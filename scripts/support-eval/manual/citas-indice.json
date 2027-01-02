@@ -3654,7 +3654,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt": [
       {
         "pagina": "android/ayuda/avisos-y-notificaciones",
-        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+        "sourceRef": "fc958a5eac5bece2920d658a01365366fe1f7a59"
       },
       {
         "pagina": "android/cobro/cancelar-cobro-en-la-terminal",
@@ -3686,7 +3686,7 @@
       },
       {
         "pagina": "windows/ayuda/avisos-y-notificaciones",
-        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+        "sourceRef": "fc958a5eac5bece2920d658a01365366fe1f7a59"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -3766,7 +3766,7 @@
       },
       {
         "pagina": "android/ayuda/avisos-y-notificaciones",
-        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+        "sourceRef": "fc958a5eac5bece2920d658a01365366fe1f7a59"
       },
       {
         "pagina": "android/ayuda/cambiar-modo-del-aparato",
@@ -3974,7 +3974,7 @@
       },
       {
         "pagina": "windows/ayuda/avisos-y-notificaciones",
-        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+        "sourceRef": "fc958a5eac5bece2920d658a01365366fe1f7a59"
       },
       {
         "pagina": "windows/ayuda/cambiar-modo-del-aparato",
@@ -4350,41 +4350,41 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/notifications/data/NotificationsRepository.kt": [
       {
         "pagina": "android/ayuda/avisos-y-notificaciones",
-        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+        "sourceRef": "fc958a5eac5bece2920d658a01365366fe1f7a59"
       },
       {
         "pagina": "windows/ayuda/avisos-y-notificaciones",
-        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+        "sourceRef": "fc958a5eac5bece2920d658a01365366fe1f7a59"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/notifications/data/VigilanteDeAvisos.kt": [
       {
         "pagina": "android/ayuda/avisos-y-notificaciones",
-        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+        "sourceRef": "fc958a5eac5bece2920d658a01365366fe1f7a59"
       },
       {
         "pagina": "windows/ayuda/avisos-y-notificaciones",
-        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+        "sourceRef": "fc958a5eac5bece2920d658a01365366fe1f7a59"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/notifications/presentation/FranjaDeReservaDeMesa.kt": [
       {
         "pagina": "android/ayuda/avisos-y-notificaciones",
-        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+        "sourceRef": "fc958a5eac5bece2920d658a01365366fe1f7a59"
       },
       {
         "pagina": "windows/ayuda/avisos-y-notificaciones",
-        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+        "sourceRef": "fc958a5eac5bece2920d658a01365366fe1f7a59"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/notifications/presentation/NotificationsScreen.kt": [
       {
         "pagina": "android/ayuda/avisos-y-notificaciones",
-        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+        "sourceRef": "fc958a5eac5bece2920d658a01365366fe1f7a59"
       },
       {
         "pagina": "windows/ayuda/avisos-y-notificaciones",
-        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+        "sourceRef": "fc958a5eac5bece2920d658a01365366fe1f7a59"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/data/ImpresionDePedidoEnLinea.kt": [
@@ -12112,11 +12112,11 @@
     "avoqado-android:avoqado-server/src/services/reservation/avisoDeMesaEnLinea.ts": [
       {
         "pagina": "android/ayuda/avisos-y-notificaciones",
-        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+        "sourceRef": "fc958a5eac5bece2920d658a01365366fe1f7a59"
       },
       {
         "pagina": "windows/ayuda/avisos-y-notificaciones",
-        "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f"
+        "sourceRef": "fc958a5eac5bece2920d658a01365366fe1f7a59"
       }
     ],
     "avoqado-android:avoqado-server/src/services/reservation/calendarioEnLaCaja.ts": [

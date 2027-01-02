@@ -1,7 +1,7 @@
 {
   "pagina": "android/ayuda/avisos-y-notificaciones",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "130d6976233f2a7862f348fb289f2165c471fe7f",
+  "sourceRef": "fc958a5eac5bece2920d658a01365366fe1f7a59",
   "version": "2.25.88 (hz:9a208117:D1, sin publicar)",
   "pasos": [
     {
@@ -68,7 +68,7 @@
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/notifications/presentation/NotificationsScreen.kt",
       "linea": 150,
-      "cita": "Text(\"Marcar todo como leido\")"
+      "cita": "Text(\"Marcar todo como leído\")"
     }
   ],
   "permisos": [],
