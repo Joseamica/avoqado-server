@@ -675,14 +675,14 @@ describe('Encargos: el dinero al azar', () => {
   })
   /** «Abonos de encargos» y lo demás: lo que entró por cuentas sin cerrar, y todo lo que entró menos lo que salió. */
   const elResumenCuadra = async (m: Mundo): Promise<string[]> => {
-    const { summary: s } = await resumen(m)
+    const { workOrderPayments: dice = 0, tenderCommissions = 0, totalCollected, platformFees } = (await resumen(m)).summary
     const [{ abonos, todo }] = await prisma.$queryRaw<[{ abonos: number; todo: number }]>`
       SELECT COALESCE(SUM(p.amount + p."tipAmount"), 0)::float8 AS todo, COALESCE(SUM(p.amount + p."tipAmount") FILTER (
         WHERE o."workOrderId" IS NOT NULL AND o."paymentStatus" NOT IN ('PAID', 'REFUNDED')), 0)::float8 AS abonos
       FROM "Payment" p JOIN "Order" o ON o.id = p."orderId" WHERE p."venueId" = ${m.v} AND p.status = 'COMPLETED'`
-    const entro = s.workOrderPayments + s.totalCollected + s.platformFees + s.tenderCommissions
+    const entro = dice + totalCollected + platformFees + tenderCommissions
     return [
-      ...(c(s.workOrderPayments) === c(abonos) ? [] : [`el resumen dice ${s.workOrderPayments} de abonos y son ${abonos}`]),
+      ...(c(dice) === c(abonos) ? [] : [`el resumen dice ${dice} de abonos y son ${abonos}`]),
       ...(c(entro) === c(todo) ? [] : [`abonos más neto son ${entro} y entraron ${todo}`]),
     ]
   }

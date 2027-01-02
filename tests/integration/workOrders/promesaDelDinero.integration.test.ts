@@ -194,7 +194,7 @@ describe('Encargos: la promesa del dinero, de cotizar a entregar', () => {
     /** Cuánto dice el corte que debe haber, sin el fondo. */
     const enCaja = async (dia: string) => {
       const [{ expectedAmount }] = (await getHistory(v, 1, 1, { sesionId: cajas.get(dia)!.caja })).sessions
-      return expectedAmount - FONDO
+      return expectedAmount! - FONDO
     }
     /** Abre la caja, pasa lo de ese día y la cierra contando `efectivo`. Después se lleva todo a su fecha. */
     const elDia = async (dia: string, efectivo: number, ...pasa: (() => Promise<unknown>)[]) => {
@@ -205,7 +205,7 @@ describe('Encargos: la promesa del dinero, de cotizar a entregar', () => {
       for (const [i, accion] of pasa.entries()) await aLas(`${10 + i}:00`, accion)
       const { id: turno } = await prisma.shift.findFirstOrThrow({ where: { venueId: v, endTime: null } })
       const corte = await aLas('20:00', () => closeSession({ ...quien, sessionId: caja, actualAmount: FONDO + efectivo }))
-      expect([dia, corte.overShort]).toEqual([dia, 0])
+      expect({ dia, ...corte }).toMatchObject({ dia, overShort: 0 })
       await ponerSuHora(v, DESFASE, hechas)
       cajas.set(dia, { caja, turno })
       expect(await loQueNoCuadra(v)).toEqual([])
