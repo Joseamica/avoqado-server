@@ -102,6 +102,11 @@ const esCandadoDeMembresia = (sql: any) => Array.isArray(sql) && /FROM "StaffOrg
 const esPrelecturaDeApagadas = (sql: any) => Array.isArray(sql) && /FROM "StaffVenue"[\s\S]*NOT sv\.active/.test(sql.join('?'))
 /** Los candados de «Desactivar» (hz:4f44541a:D9) leen membresía y fichas de la base: aquí, de MIEMBROS y FICHAS. */
 const candadosDeLaTabla = (sql: any, ...valores: any[]) => {
+  // El cambio de puesto aparta a las dueñas del negocio (hz:0817eb11:D2).
+  if (Array.isArray(sql) && /so\.role = 'OWNER'[\s\S]*FOR UPDATE OF so/.test(sql.join('?'))) {
+    const duenas = MIEMBROS.filter(m => valores[0] === ORG && m.role === 'OWNER' && m.isActive)
+    return Promise.resolve(duenas.map(m => ({ staffId: m.staffId, vigente: !DADOS_DE_BAJA.has(m.staffId) })))
+  }
   if (esCandadoDeMembresia(sql)) {
     const [staffId, orgId] = valores
     return Promise.resolve(orgId === ORG ? MIEMBROS.filter(m => m.staffId === staffId).map(m => ({ isActive: m.isActive })) : [])

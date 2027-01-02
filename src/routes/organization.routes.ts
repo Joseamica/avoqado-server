@@ -55,8 +55,7 @@ router.get('/:orgId/stats', checkOwnerAccess, organizationController.getOrganiza
 /**
  * PUT /organizations/:orgId
  * Update organization details
- * 🔴 Sólo el dueño de la ORGANIZACIÓN (o un superadmin de verdad), como las demás escrituras de la org (ronda 3, Codex):
- * `checkOwnerAccess` deja pasar al OWNER de una sola tienda. La regla estrecha lo reemplaza sólo en este PUT.
+ * 🔴 Sólo el dueño de la ORGANIZACIÓN (o un superadmin de verdad), como las demás escrituras de la org (ronda 3, Codex).
  */
 router.put('/:orgId', soloElDuenoDeLaOrgCambia('ORGANIZATION_DETAILS'), organizationController.updateOrganization)
 

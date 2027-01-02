@@ -38,6 +38,7 @@ import { esSuperadminDeLaSesion } from '../access/rolVigente'
 // Las mismas reglas que la lista del equipo de la org usa para enseñar los botones (hz:720bed89:D4): no pueden divergir.
 import { PUESTOS_DE_ADMINISTRADOR, dejariaSinAdministrador, esDuenoProtegido, puedeAsignarPuesto } from '../access/accionesSobreMiembro'
 import { puestoSinPanel } from '@/services/access/accesoAlPanel'
+import { regresaComoMiembro } from '../staffOrganization.service'
 
 // El PIN autoriza descuentos, cortesías y retiros en la caja: sólo un SUPERADMIN lo recibe de «Equipo» (el ojo de la ficha).
 // A los demás (un MESERO tiene `teams:read` de fábrica) les llega tapado: el panel sólo pregunta si hay PIN (hz:54570a1c:D1).
@@ -828,6 +829,7 @@ export async function inviteTeamMember(
           SELECT "organizationId" FROM "Venue" WHERE "id" = ${v.id} FOR KEY SHARE`
         if (hoy && hoy.organizationId !== venue.organizationId) {
           const { organizationId } = hoy
+          await regresaComoMiembro(organizationId, [tpvStaffId], tx)
           await tx.staffOrganization.upsert({
             where: { staffId_organizationId: { staffId: tpvStaffId, organizationId } },
             create: { staffId: tpvStaffId, organizationId, role: OrgRole.MEMBER, isPrimary: false, isActive: true },
@@ -1340,6 +1342,8 @@ export async function removeTeamMember(venueId: string, teamMemberId: string, ca
       throw new BadRequestError('No se puede quitar al último administrador del negocio')
     }
   }
+  // Quitar es desactivar: a una dueña del negocio tampoco, seguiría mandando en todas las sucursales (hz:0817eb11:D2).
+  await exigirCambioDePuestoOEstado(venueId, existingStaffVenue, { active: false })
 
   // Soft delete by setting endDate and deactivating. pin: null — the PIN goes back
   // to the venue; a retained PIN blocks reuse via @@unique([venueId, pin]).
@@ -1423,6 +1427,11 @@ export async function hardDeleteTeamMember(
       // Ni la ficha normal de quien es superadmin en otra sucursal: el panel la pinta como propietario y esconde el botón
       // (hz:4f44541a:D3, Codex r6 #2).
       if (await tx.staffVenue.findFirst({ where: { staffId, ...FILA_DE_SUPERADMIN }, select: { id: true } })) {
+        throw new ConflictError(HARD_DELETE_PROTECTED_ROLE_MESSAGE)
+      }
+      // Ni la ficha menor de una dueña del negocio: seguiría mandando en todas las sucursales (hz:0817eb11:D2).
+      const esDuenaDelNegocio = { role: OrgRole.OWNER, isActive: true, organization: { venues: { some: { id: venueId } } } }
+      if (await tx.staffOrganization.findFirst({ where: { staffId, ...esDuenaDelNegocio }, select: { id: true } })) {
         throw new ConflictError(HARD_DELETE_PROTECTED_ROLE_MESSAGE)
       }
 

@@ -19,7 +19,7 @@ import request from 'supertest'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 jest.mock('@/services/access/rolVigente', () => ({
-  esSuperadminReal: jest.fn(async () => true),
+  esSuperadminReal: jest.fn(async () => false),
   esSuperadminDeLaSesion: jest.fn(async (s: any) => s?.role === 'SUPERADMIN'),
 }))
 jest.mock('@/middlewares/authenticateToken.middleware', () => ({
@@ -189,12 +189,13 @@ describe('Lecturas de los ajustes de la org: también la dueña de la organizaci
     expect(metas.getOrgGoals).not.toHaveBeenCalled()
   })
 
-  it('la dueña de UNA sucursal sigue leyendo como hoy', async () => {
+  it('🔴 la dueña de UNA sucursal no lee las del negocio (hz:0817eb11:D2)', async () => {
     persona({ fichaOwner: true, duenaDeLaOrg: false })
 
     const r = await request(app).get(LEER_METAS).set('x-test-auth-context', sesion())
 
-    expect(r.status).toBe(200)
+    expect(r.status).toBe(403)
+    expect(metas.getOrgGoals).not.toHaveBeenCalled()
   })
 
   // «Usuarios» tiene su propia puerta desde hz:4f44541a:D4: pasa la dueña de la ORGANIZACIÓN (aunque sus fichas sean ADMIN)
@@ -232,7 +233,7 @@ describe('Lecturas de los ajustes de la org: también la dueña de la organizaci
       .set('x-test-auth-context', sesion({ role: 'MANAGER' }))
 
     expect(r.status).toBe(403)
-    expect(r.body.message).toBe('Owner access required for this organization')
+    expect(r.body.message).toBe('Sólo el Propietario del negocio puede ver esta información.')
   })
 })
 

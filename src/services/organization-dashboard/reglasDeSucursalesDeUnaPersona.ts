@@ -11,7 +11,8 @@
  *   1. la persona tiene que ser de ESTA org (fila activa) — 404;
  *   2. al DUEÑO de la org sólo lo toca el dueño de la org (comprobación estricta: `StaffOrganization` OWNER) — 403;
  *   3. nadie toca a alguien de rol mayor que el suyo (cuenta el rol más alto que la persona tiene o TUVO en la org,
- *      porque el `upsert` reactiva filas, y su rol de org OWNER/ADMIN) — 403;
+ *      porque el `upsert` reactiva filas, y su rol de org OWNER/ADMIN) — 403. A quien actúa su registro sólo le suma mientras cuenta
+ *      (`registroQueCuenta`): bajada a gerente puede lo que cualquier gerente (hz:4ee4657b:D3);
  *   3b. y en CADA sucursal que se agrega o se quita, si quien actúa tiene o TUVO ficha ahí, cuenta esa ficha: un ADMIN de
  *      A que en B es gerente no le quita B a la ADMIN de B ni le da B con un rol mayor al suyo de B, como en el «Equipo»
  *      de B (hz:4f44541a:D3). Cuenta también la ficha apagada: si no, bastaba quitarse B uno mismo y repetir. Sin ninguna
@@ -19,11 +20,14 @@
  *      de cada quien, como en `checkPermission`: el ADMIN de la org con ficha de gerente en B es gerente en B — 403;
  *   4. nadie se quita su último acceso — 409;
  *   5. nadie se da sucursales a sí mismo, salvo el dueño de la org — 403;
+ *   5b. a una dueña de la org no se le quita ninguna: entra a todas aunque no tenga ficha, así que quitársela no le quitaba nada
+ *      (hz:0817eb11:D2). Primero se le cambia el puesto — 409. Ella misma sí puede: sabe que sigue entrando;
  *   6. no se le devuelven sucursales a quien está dado de baja (`Staff.active=false`); quitárselas sí — 409.
  */
 import prisma from '../../utils/prismaClient'
 import { ROLE_HIERARCHY } from '../../lib/permissions'
 import { esDuenoDeEstaOrganizacionOSuperadmin } from '../access/duenoDeEstaOrganizacion'
+import { registroQueCuenta } from '../access/registroQueCuenta'
 
 export interface RechazoDeSucursales {
   status: 403 | 404 | 409
@@ -34,6 +38,9 @@ const rechazo = (status: RechazoDeSucursales['status'], error: string, message: 
   status,
   body: { success: false, error, message },
 })
+
+/** Mientras sea Propietario del negocio entra a todas sus sucursales: quitarle o apagarle una no le quita nada (hz:0817eb11:D2). */
+export const MENSAJE_ES_DUENA = 'Es Propietario del negocio y entra a todas sus sucursales. Primero cámbiale el rol.'
 
 const nivelEnLaOrg = (rolDeOrg?: string | null) =>
   rolDeOrg === 'OWNER' ? ROLE_HIERARCHY.OWNER : rolDeOrg === 'ADMIN' ? ROLE_HIERARCHY.ADMIN : 0
@@ -58,7 +65,7 @@ export async function revisarCambioDeSucursales(p: {
     prisma.staffOrganization.findFirst({ where: { staffId, organizationId: orgId, isActive: true }, select: { role: true } }),
     prisma.staff.findUnique({ where: { id: staffId }, select: { active: true } }),
     prisma.staffOrganization.findFirst({
-      where: { staffId: sesion.userId, organizationId: orgId, isActive: true },
+      where: { staffId: sesion.userId, organizationId: orgId, isActive: true, ...registroQueCuenta(orgId) },
       select: { role: true },
     }),
     esDuenoDeEstaOrganizacionOSuperadmin(sesion, orgId),
@@ -77,7 +84,8 @@ export async function revisarCambioDeSucursales(p: {
     ...p.filasDelObjetivo.map(f => ROLE_HIERARCHY[f.role as keyof typeof ROLE_HIERARCHY] ?? 0),
     0,
   )
-  if (nivelDelObjetivo > nivelDelActor) {
+  // Consigo misma no se compara: bajada a gerente, su registro la protegería de ella misma (hz:4ee4657b:D3). La 4 y la 5 siguen abajo.
+  if (staffId !== sesion.userId && nivelDelObjetivo > nivelDelActor) {
     return rechazo(403, 'role_above', 'No puedes cambiar las sucursales de alguien con un rol mayor al tuyo.')
   }
 
@@ -117,6 +125,10 @@ export async function revisarCambioDeSucursales(p: {
     if (agrega && !actorEsDuenoDeLaOrg) {
       return rechazo(403, 'self_assignment', 'No puedes darte acceso a otras sucursales: pídeselo al dueño del negocio.')
     }
+  }
+
+  if (staffId !== sesion.userId && membresiaDelObjetivo.role === 'OWNER' && [...activas].some(id => !p.sucursalesPedidas.includes(id))) {
+    return rechazo(409, 'org_owner', MENSAJE_ES_DUENA)
   }
 
   if (!persona.active && agrega) {

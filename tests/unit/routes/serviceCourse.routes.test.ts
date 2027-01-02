@@ -44,7 +44,9 @@ describe('service course routes: canonical scope and permission boundaries', () 
     ;(courses.getVenueServiceCourses as jest.Mock).mockResolvedValue({ enabled: false })
     ;(courses.getOrganizationServiceCourses as jest.Mock).mockResolvedValue({ organizationId: 'org-a' })
     ;(courses.putVenueServiceCourses as jest.Mock).mockResolvedValue({ revision: 'v:1' })
-    prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'membership' })
+    // Dueña de org-a y de ninguna otra.
+    prismaMock.staffOrganization.findFirst.mockImplementation((async ({ where }: any) =>
+      where.organizationId === 'org-a' ? { id: 'membership' } : null) as any)
     prismaMock.staffVenue.findFirst.mockResolvedValue(null)
   })
   it('requires authentication before returning any catalog', async () => {

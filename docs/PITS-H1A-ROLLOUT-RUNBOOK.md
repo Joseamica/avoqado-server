@@ -12,8 +12,9 @@ regional pricing. Those decisions remain explicit operator actions.
 - The effective organization config is schema v1 and starts with `catalogCoreEnabled=false`, `identifiersEnabled=false`,
   `regionalPricingEnabled=false`, and `governanceMode=OFF`.
 - PITS receives no automatic entitlement, module assignment, config, catalog row, binding, or rollout row from migrations or deploys.
-- Content commands require active Staff plus an active `StaffOrganization` membership. OWNER/ADMIN may mutate corporate content; VIEWER is
-  read-only; MEMBER is denied.
+- Content commands require active Staff plus an active `StaffOrganization` membership that counts (`registroQueCuenta`): OWNER always; ADMIN
+  while the person holds an active OWNER/ADMIN `StaffVenue` in that organization (hz:4ee4657b:D3); VIEWER while they hold any active one
+  (hz:52db422d:D1). OWNER/ADMIN may mutate corporate content; VIEWER is read-only; MEMBER is denied.
 - Venue reads and override requests re-check active `StaffVenue` membership and the exact `catalog-venue:*` permission.
 - SUPERADMIN control-plane writes require a live active SUPERADMIN assignment and no impersonation.
 - Preview never authorizes confirm. Confirm re-checks actor, tenant, gates, durable dependency snapshots, hashes, locks, idempotency, and

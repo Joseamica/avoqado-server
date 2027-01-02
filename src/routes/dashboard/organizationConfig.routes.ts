@@ -7,8 +7,8 @@
  * instead of venueId, eliminating the venue->org lookup hack.
  */
 import { Router, Request, Response, NextFunction } from 'express'
-import { esSuperadminDeLaSesion, esSuperadminReal } from '@/services/access/rolVigente'
-import { esDuenoDeLaOrgEnSuSesion, exigirSesionDePersona } from '@/services/access/duenoDeEstaOrganizacion'
+import { esSuperadminDeLaSesion } from '@/services/access/rolVigente'
+import { exigirSesionDePersona, puedeLeerLoDeTodaLaOrg } from '@/services/access/duenoDeEstaOrganizacion'
 import { esSupervisorOMasDeLaOrganizacion, MENSAJE_SE_REQUIERE_SUPERVISOR } from '@/services/access/supervisorDeLaOrganizacion'
 import { authenticateTokenMiddleware } from '../../middlewares/authenticateToken.middleware'
 import { soloElDuenoDeLaOrgCambia } from '../../middlewares/soloElDuenoDeLaOrgCambiaAjustesDeLaOrg.middleware'
@@ -19,45 +19,23 @@ import { logAction } from '../../services/dashboard/activity-log.service'
 import { PIN_TAPADO } from '../../services/dashboard/team.dashboard.service'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { StaffRole } from '@prisma/client'
+import { OrgRole, StaffRole } from '@prisma/client'
 import { canAssignRole, ROLE_HIERARCHY } from '../../lib/permissions'
 import { validateRequest } from '../../middlewares/validation'
 import { updateOrgTpvDefaultsSchema } from '../../schemas/dashboard/tpv.schema'
 import { PIN_ERROR_MESSAGE, motivoPinNuevoInvalido } from '../../schemas/common/pin.schema'
-import { revisarCambioDeSucursales } from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
+import { MENSAJE_ES_DUENA, revisarCambioDeSucursales } from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
 import { assertCanAddSeatsBulk, lockSeatCap } from '../../services/access/seatCap.service'
 
 const router = Router({ mergeParams: true })
 
-/**
- * Middleware: Verify the authenticated user is OWNER+ in the target organization.
- * Uses authContext.userId to check StaffVenue role in any venue of the org.
- */
+/** Para LEER los ajustes de la org (metas, categorías, terminales, checador, zonas): la dueña de ESTA organización. Cambiarlos, abajo. */
 export async function requireOrgOwner(req: Request, res: Response, next: NextFunction) {
   try {
-    const { userId, role } = (req as any).authContext
-    const { orgId } = req.params
-
-    // SUPERADMIN bypasses — si LO ES de verdad (H1, Codex).
-    if (role === 'SUPERADMIN' && (await esSuperadminReal(userId))) return next()
-
-    // Check if user is OWNER in any venue of this org — fila ACTIVA de persona ACTIVA (H1): antes
-    // un dueño dado de baja seguía entrando, y esta ruta deja reactivar asignaciones.
-    const ownerVenue = await prisma.staffVenue.findFirst({
-      where: {
-        staffId: userId,
-        venue: { organizationId: orgId },
-        role: StaffRole.OWNER,
-        active: true,
-        staff: { active: true },
-      },
-    })
-
-    if (!ownerVenue) {
-      return res.status(403).json({ success: false, error: 'forbidden', message: 'Owner access required for this organization' })
-    }
-
-    next()
+    if (await puedeLeerLoDeTodaLaOrg((req as any).authContext, req.params.orgId)) return next()
+    return res
+      .status(403)
+      .json({ success: false, error: 'forbidden', message: 'Sólo el Propietario del negocio puede ver esta información.' })
   } catch (error) {
     next(error)
   }
@@ -65,8 +43,7 @@ export async function requireOrgOwner(req: Request, res: Response, next: NextFun
 
 /**
  * «Usuarios» de la organización (hz:4f44541a:D4): estas rutas escriben las fichas de la persona en TODAS las sucursales
- * (y la lista trae sus PIN), así que pasa sólo la dueña de ESTA organización o un superadmin de verdad. Con
- * `requireOrgOwner` la dueña de la tienda A le cambiaba el PIN al ADMIN de la tienda B y lo usaba en sus cajas.
+ * (y la lista trae sus PIN), así que pasa sólo la dueña de ESTA organización o un superadmin de verdad.
  */
 const orgTeamAccess = [authenticateTokenMiddleware, soloDesdeElPanel, soloElDuenoDeLaOrgCambia('ORG_TEAM')]
 
@@ -78,20 +55,6 @@ function soloDesdeElPanel(req: Request, _res: Response, next: NextFunction) {
   try {
     exigirSesionDePersona((req as any).authContext)
     next()
-  } catch (error) {
-    next(error)
-  }
-}
-
-/**
- * Para LEER los ajustes de la org (metas, categorías, terminales, checador, zonas): también la dueña de ESTA organización,
- * aunque en las tiendas no tenga ficha OWNER (hereda OWNER en cada sucursal; hz:f65dda20:D4), y sólo desde su propio panel.
- * «Usuarios» (/team/*) no pasa por aquí: su puerta la ordena hz:4f44541a:D4 (Codex r1 #2 y r2 #2 de hz:f65dda20:D1).
- */
-async function laDuenaDeLaOrgTambienLee(req: Request, res: Response, next: NextFunction) {
-  try {
-    if (await esDuenoDeLaOrgEnSuSesion((req as any).authContext, req.params.orgId)) return next()
-    return requireOrgOwner(req, res, next)
   } catch (error) {
     next(error)
   }
@@ -133,7 +96,7 @@ async function personaDeEstaOrg(req: Request, res: Response, next: NextFunction)
   }
 }
 const orgTeamMemberAccess = [...orgTeamAccess, personaDeEstaOrg]
-const orgSettingsReadAccess = [authenticateTokenMiddleware, laDuenaDeLaOrgTambienLee]
+const orgSettingsReadAccess = [authenticateTokenMiddleware, requireOrgOwner]
 // Metas y categorías de la org valen para TODAS las sucursales: las escribe sólo la dueña de la organización (hz:f65dda20:D1).
 const orgGoalsWriteAccess = [authenticateTokenMiddleware, soloElDuenoDeLaOrgCambia('ORG_GOALS')]
 // Las categorías son las de artículos con número de serie: sólo donde está su módulo (hz:28afb55e:D2).
@@ -256,8 +219,8 @@ router.get('/org-attendance-config', orgSettingsReadAccess, async (req: Request,
 
 /**
  * PUT /dashboard/organizations/:orgId/org-attendance-config
- * 🔴 Sólo el dueño de la ORGANIZACIÓN (o un superadmin de verdad): checador y terminales de TODAS las sucursales. Como en
- * `org-tpv-defaults`, la regla estrecha REEMPLAZA aquí a `requireOrgOwner` (sólo en este PUT y en el DELETE).
+ * 🔴 Sólo el dueño de la ORGANIZACIÓN (o un superadmin de verdad): checador y terminales de TODAS las sucursales.
+ * «Ver como» lee, pero aquí no escribe.
  */
 const orgAttendanceWriteAccess = [authenticateTokenMiddleware, soloElDuenoDeLaOrgCambia('ORG_ATTENDANCE_CONFIG')]
 router.put('/org-attendance-config', orgAttendanceWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
@@ -298,9 +261,7 @@ router.get('/org-tpv-defaults', orgSettingsReadAccess, async (req: Request, res:
 
 /**
  * PUT /dashboard/organizations/:orgId/org-tpv-defaults
- * 🔴 Sólo el dueño de la ORGANIZACIÓN (o un superadmin de verdad): empuja los ajustes a todas las terminales. La
- * regla estrecha REEMPLAZA aquí a `requireOrgOwner` (que deja pasar al dueño de una sola tienda y rechaza al dueño
- * de la org sin fila de dueño en alguna tienda); sólo en este PUT.
+ * 🔴 Sólo el dueño de la ORGANIZACIÓN (o un superadmin de verdad): empuja los ajustes a todas las terminales.
  */
 const orgTpvDefaultsWriteAccess = [authenticateTokenMiddleware, soloElDuenoDeLaOrgCambia('ORG_TPV_DEFAULTS')]
 // F0-B (ronda final, I1): el tope de 6 propinas del POS, DESPUÉS del acceso — esto se reparte a todas las terminales.
@@ -680,25 +641,45 @@ router.patch('/team/:staffId/role', orgTeamMemberAccess, async (req: Request, re
       return res.status(403).json({ success: false, error: 'forbidden', message: `No puedes asignar el rol ${role}` })
     }
 
-    // Get all org venue IDs
-    const orgVenues = await prisma.venue.findMany({
-      where: { organizationId: orgId },
-      select: { id: true },
-    })
-    const orgVenueIds = orgVenues.map(v => v.id)
-
-    // Update role on ALL StaffVenue records for this staff in this org
-    await prisma.staffVenue.updateMany({
-      where: {
-        staffId,
-        venueId: { in: orgVenueIds },
+    // El puesto en todas sus sucursales y su registro en el negocio, juntos: con sólo las fichas, la dueña bajada a «Cajera» seguía
+    // mandando en todas (hz:0817eb11:D2). Se apartan las dueñas del negocio y se cuenta después: si dos se bajan a la vez, una espera y
+    // ya ve lo que guardó la otra. La invitada que no ha aceptado (persona apagada) no cuenta como otra dueña. También se aparta el
+    // registro de la persona, sea cual sea: si otra petición la está haciendo dueña, se espera y se ve (hz:0817eb11:D2).
+    const esUltimaDuena = await withDeadlockRetry(
+      async tx => {
+        const apartadas = await tx.$queryRaw<Array<{ staffId: string; role: OrgRole; vigente: boolean }>>`
+          SELECT so."staffId", so.role, (s.active AND so."leftAt" IS NULL) AS vigente FROM "StaffOrganization" so
+          JOIN "Staff" s ON s.id = so."staffId"
+          WHERE so."organizationId" = ${orgId} AND (so.role = 'OWNER' OR so."staffId" = ${staffId}) AND so."isActive"
+          ORDER BY so.id
+          FOR UPDATE OF so`
+        const duenas = apartadas.filter(a => a.role === 'OWNER')
+        const esDuena = duenas.some(d => d.staffId === staffId)
+        const loSera = role === StaffRole.OWNER
+        if (esDuena && !loSera && !duenas.some(d => d.staffId !== staffId && d.vigente)) return true
+        if (esDuena !== loSera) {
+          await tx.staffOrganization.updateMany({
+            where: { staffId, organizationId: orgId, isActive: true },
+            data: { role: loSera ? 'OWNER' : 'MEMBER' },
+          })
+        }
+        await tx.staffVenue.updateMany({ where: { staffId, venue: { organizationId: orgId } }, data: { role } })
+        return false
       },
-      data: { role },
-    })
+      { etiqueta: 'org-team' },
+    )
+    if (esUltimaDuena) {
+      return res.status(409).json({
+        success: false,
+        error: 'last_owner',
+        message: 'Es el único Propietario del negocio. Primero dale ese rol a otra persona.',
+      })
+    }
 
     logAction({
       staffId: authContext?.userId || null,
       venueId: null,
+      organizationId: orgId, // sin él no salía en la Bitácora del negocio
       action: 'ROLE_UPDATED',
       entity: 'Staff',
       entityId: staffId,
@@ -740,10 +721,12 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
     const esSuper = await esSuperadminDeLaSesion(authContext)
     const result = await withDeadlockRetry(
       async tx => {
-        const [miembro] = await tx.$queryRaw<Array<{ isActive: boolean }>>`
-          SELECT "isActive" FROM "StaffOrganization" WHERE "staffId" = ${staffId} AND "organizationId" = ${orgId}
+        const [miembro] = await tx.$queryRaw<Array<{ isActive: boolean; role: string }>>`
+          SELECT "isActive", role FROM "StaffOrganization" WHERE "staffId" = ${staffId} AND "organizationId" = ${orgId}
           FOR SHARE`
         if (!miembro?.isActive) return 'YA_NO_ES_MIEMBRO' as const
+        // Apagarle las fichas a una dueña del negocio no le quita nada (hz:0817eb11:D2).
+        if (!active && miembro.role === 'OWNER') return 'ES_DUENA' as const
         // Prender cuenta el tope (abajo). Su candado va ANTES de apartar las fichas, en el orden de los demás (membresía → tope →
         // fichas: aceptar, dar sucursales, «Activo» de la ficha); al revés se trababa con ellos (hz:6aeee04e:D1, Codex r1 #5). Se
         // toma sobre las sucursales donde hoy tiene una ficha apagada; una que aparezca en la relectura se suma abajo.
@@ -801,6 +784,7 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
       return res.status(404).json({ success: false, error: 'not_found', message: 'Esta persona ya no es parte de este negocio.' })
     }
     if (result === 'RANGO_MAYOR') return res.status(403).json(RANGO_MAYOR)
+    if (result === 'ES_DUENA') return res.status(409).json({ success: false, error: 'org_owner', message: MENSAJE_ES_DUENA })
 
     // 🔴 Este botón gobierna las MEMBRESÍAS de esta organización, nunca `Staff.active`.
     // Y no es un olvido: la misma persona puede trabajar en otras organizaciones, así que

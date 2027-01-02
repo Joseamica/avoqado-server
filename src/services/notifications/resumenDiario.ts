@@ -23,6 +23,8 @@ export interface Destinatario {
   sucursales: SucursalDelPanel[]
   /** Todas las de este correo son suyas (no sólo las administra). */
   esDuenoDeTodas: boolean
+  /** Y son de un solo negocio, del que es dueña: entonces abre su pantalla. La dueña de dos sucursales de un negocio ajeno, no. */
+  esSuNegocio: boolean
   /** En las suyas, todo; en las que administra, lo que dé su ficha. */
   puede: (permiso: string, venueId: string) => boolean
   /** En alguna de este correo no se supo qué puede: ahí `puede` dice que no. */
@@ -118,7 +120,12 @@ export async function destinatariosDelResumen(soloVenueId?: string): Promise<Des
         // Quien puede recibir una sucursal tiene ficha en ella o en otra del mismo negocio.
         venues: { some: { ...FICHAS.where, ...(soloVenueId && { venue: { organization: { venues: { some: { id: soloVenueId } } } } }) } },
       },
-      select: { id: true, email: true, venues: FICHAS },
+      select: {
+        id: true,
+        email: true,
+        venues: FICHAS,
+        organizations: { where: { role: 'OWNER', isActive: true, leftAt: null }, select: { organizationId: true } },
+      },
       orderBy: { id: 'asc' },
     }),
   )
@@ -169,7 +176,7 @@ export async function destinatariosDelResumen(soloVenueId?: string): Promise<Des
     (yaVendieron.has(s.id) || sumsLegacyQrPayments(s.id)) &&
     (!soloVenueId || s.id === soloVenueId)
 
-  return leidas.flatMap(({ id: staffId, email, venues, propias }) => {
+  return leidas.flatMap(({ id: staffId, email, venues, propias, organizations }) => {
     const suyas = new Set(propias.map(s => s.id))
     const otras = venues.flatMap(f => (suyas.has(f.venueId) ? [] : (deFicha.get(f.venueId) ?? [])))
     const sucursales = [...propias, ...otras].filter(s => {
@@ -190,6 +197,7 @@ export async function destinatariosDelResumen(soloVenueId?: string): Promise<Des
         email,
         sucursales,
         esDuenoDeTodas: sucursales.every(s => suyas.has(s.id)),
+        esSuNegocio: organizations.some(o => sucursales.every(s => s.organizationId === o.organizationId)),
         puede,
         permisosSinLeer: sucursales.some(s => !suyas.has(s.id) && !conocidas.has(s.id)),
       },

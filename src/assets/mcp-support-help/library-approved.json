@@ -1139,7 +1139,7 @@
       ]
     },
     "dashboard/equipo/editar-persona": {
-      "sha256": "06792d259a4d55d1ecd980e39d48ffced0278a1bb69c70ed5202948fb261721c",
+      "sha256": "58b1d63eb855b07fa586804e68124ef6f2cdf8fca6005715854c90945135e598",
       "requiredPermissions": [
         "teams:read",
         "teams:update"
@@ -1976,7 +1976,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/sucursal/agregar-otra-sucursal": {
-      "sha256": "68ef386e46590566bee55c510beca73c38e03d9428f885568bc137a888fa1d4d",
+      "sha256": "951b283a6d4f0438d7f80724ce43b5657cff5faa47590cb38b9d86bd16a3a6bb",
       "requiredPermissions": []
     },
     "dashboard/sucursal/poner-logo-en-el-ticket": {
