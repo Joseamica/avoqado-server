@@ -51,6 +51,6 @@ Para cambiar su rol, sus permisos o su PIN:
 - Si regresa a trabajar contigo, prende su interruptor en la columna *Estado* y ponle un PIN nuevo con ⋯ › *Editar*.
 - *Eliminar Permanentemente* le sale sólo al dueño, al abrir a la persona, y no se puede deshacer. Para alguien que se fue basta con *Desactivar*.
 - Si no te sale *Desactivar*, a tu puesto le falta el permiso o esa persona tiene un rol mayor que el tuyo: pídeselo al dueño. Al dueño no se le puede desactivar.
-- ¿Quitarle el rol de dueño a otra persona? Sólo otro dueño del negocio puede: toca ⋯ › *Editar* en su fila y luego *Ir a Personal del negocio*. Ahí abre a la persona, toca *Cambiar rol*, elige el nuevo y confirma. El negocio siempre se queda con al menos un dueño.
+- ¿Quitarle el rol de dueño a otra persona? Sólo otro dueño del negocio puede: toca ⋯ › *Editar* en tu propia fila y luego *Ir a Personal del negocio*. Ahí abre a la otra persona, toca *Cambiar rol*, elige el nuevo y confirma. Nadie se lo quita a sí mismo ahí, y el negocio siempre se queda con al menos un dueño.
 - «No se puede quitar al último administrador del negocio»: primero dale el rol de administrador a otra persona.
 - *Guardar Cambios* se prende hasta que cambias algo.
