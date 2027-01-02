@@ -49,8 +49,8 @@ describe('hz:9520ac8a:D2 · POST /mobile/.../orders/:orderId/discounts/coupon', 
       for (const p of ['coupons:redeem', 'orders:update']) expect(fabricaConcede(role, p)).toBe(true)
   })
 
-  it('regresión: la ruta de la TPV sigue igual (`discounts:apply`) y el descuento del catálogo de la mesa no cambia', () => {
-    expect(permisos(capas(tpvRouter, 'post', RUTA))).toEqual(['discounts:apply'])
+  it('la ruta de la TPV pide lo suyo y además canjear cupones (hz:3f9045b4:D3); el descuento del catálogo de la mesa no cambia', () => {
+    expect(permisos(capas(tpvRouter, 'post', RUTA))).toEqual(['discounts:apply', 'coupons:redeem'])
     expect(permisos(capas(mobileRouter, 'post', '/venues/:venueId/orders/:orderId/discounts'))).toEqual([
       'orders:update',
       'discounts:apply',
