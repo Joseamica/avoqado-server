@@ -332,7 +332,7 @@ import { avisarSobrepago } from '../shared/avisoDeSobrepago'
 import { rechazarSiEsImportada } from '../shared/ordenImportada'
 import { rechazarSiLaCuentaTieneVales, rechazarSiQuitaUnDescuentoDeVale } from '../shared/cuentaConVales'
 import { rechazarSiAlgunoTieneTope } from '../shared/descuentoConTopeEnVales'
-import { esRenglonDeVale } from '../shared/renglonDeVale'
+import { traeVales } from '../shared/renglonDeVale'
 import { desactivarSobresPendientesDeCuentaEnTx, esCuentaDeTarjetasEnTx, rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import {
   canjearSobresEnTx,
@@ -1056,6 +1056,10 @@ export interface OrderDetailResponse {
   /** Permisos 4e-2 (aditivo): importe + propina de los cobros con saldo vivos, en CENTAVOS; 0 si la cuenta está CANCELLED. */
   saldoConTarjetasCents?: number
   esDeMesa?: boolean
+  /** hz:0dc01bdd:D14 (aditivo): el número de su mesa; la hoja «LIBERAR» que se pide fuera de la mesa la nombra con él. null = sin mesa. */
+  tableNumber?: string | null
+  /** hz:0dc01bdd:D14 (aditivo): trae vales de área: su TAKEOUT lo puso el SERVIDOR, no una persona. El mismo de la lista. */
+  esDeVales?: boolean
   /** D39 (aditivo): `Order.payLater` — la cuenta se mandó a «Pagar después» a propósito; null = no se sabe. */
   payLater?: boolean | null
   /**
@@ -1248,7 +1252,7 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
       esDeMesa: order.tableId != null,
       saldoPendienteCents: saldoPorCobrarCents(order, order.payments ?? []),
       pagosCompletados: (order.payments ?? []).length, // la consulta sólo trae los COMPLETED
-      esDeVales: order.areaDeliveryCode != null || order.areaTicketCode != null || (order.items ?? []).some((i: any) => esRenglonDeVale(i)),
+      esDeVales: traeVales(order),
       // D39 (Codex r2 #5): sin red, Pedidos arma la cuenta con esta fila; con `payLater` enseña «Recompensas» en gris con su texto.
       payLater: order.payLater ?? null,
       ...marca(order.id),
@@ -4694,6 +4698,8 @@ export async function getOrder(
     ),
     pagadoEnLineaEtiqueta: completados.find(esAnticipoEnLinea)?.tenderLabel ?? null,
     esDeMesa: flattenedOrder.tableId != null,
+    tableNumber: flattenedOrder.table?.number ?? null,
+    esDeVales: traeVales(flattenedOrder),
     // D39 (Codex r1 #1): «Pagar después» elegido a propósito (`Order.payLater`). Sin mesa no basta: una importada o de plataforma tampoco
     // tiene. El POS ofrece «Recompensas» en Pedidos sólo con `true`. Aditivo: una app vieja lo ignora; null = no se sabe.
     payLater: flattenedOrder.payLater ?? null,

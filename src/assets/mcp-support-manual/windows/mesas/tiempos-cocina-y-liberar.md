@@ -11,7 +11,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.25.55
 sourceRepo: avoqado-android
-sourceRef: da64c69420e3a1ea9e771ee757831a90fd9c8622
+sourceRef: 36b5cb412cd95a5d6611dda5a02d3326041eb542
 keywords:
   - segundo tiempo
   - no me deja marcar el segundo tiempo
@@ -73,7 +73,7 @@ En una mesa con tiempos (Primer, Segundo, Tercer tiempo…), lo *Inmediato* lleg
 - Se cobró la mesa y un tiempo se quedó sin preparar: se cobró sin liberarlo. Libéralo desde *Más › Servicio y entregas*, aunque la cuenta ya esté pagada. Con una versión anterior a la 2.25.85 la caja no avisa; desde ésa, puede no avisar si la red va muy lenta y se toca *Pagar* en cuanto se abre una mesa que mandó otra tablet.
 - «No me deja marcar el segundo tiempo»: está «En espera de liberar». Libéralo desde *Servicio y entregas* o prende el interruptor de arriba para que la cocina lo libere.
 - La cocina no ve *Liberar*: el interruptor está apagado, o la persona no tiene permiso para actualizar cuentas.
-- El ticket «LIBERAR» no dice la mesa, sólo el folio: desde la 2.25.85 dice la mesa o el nombre de la cuenta. Actualiza la app.
+- El ticket «LIBERAR» no dice la mesa, sólo el folio: desde la 2.25.85 dice la mesa o el nombre de la cuenta; si lo liberas desde *Más › Servicio y entregas*, desde la 2.25.88. También dice «Para llevar», «Entrega» o «Recoger» si lo elegiste. Actualiza la app.
 - Si la caja y la cocina liberan el mismo tiempo casi a la vez, se libera una sola vez y ninguna de las dos avisa error; si la otra tenía la ventana abierta, cambia sola a «0 disponibles».
 - Separé la cuenta con algo en espera: cada producto se libera desde la cuenta donde quedó, y la cocina conserva su misma comanda, con el folio de siempre. Si la cuenta nueva ya se cobró y faltaba liberar algo, búscalo en la cuenta original o en *Servicio y entregas*.
 - Al liberar un tiempo que va a varias estaciones sale «Falta en Barra. Esa estación no tiene impresora…» (desde la 2.25.87): lo de las demás ya salió. Ponle una impresora a esa estación en el panel y toca *Reimprimir ticket* › *Reimprimir*: sale sólo lo que falta. Si ya lo avisaste de palabra, toca *Ya avisé a cocina*. Con una versión anterior, *Reimprimir ticket* puede repetir lo que ya salió y no usa la impresora recién puesta: avisa de palabra y actualiza la app.
