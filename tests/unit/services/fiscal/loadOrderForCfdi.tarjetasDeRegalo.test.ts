@@ -187,9 +187,11 @@ describe('loadOrderForCfdiFromDb · tarjetas de regalo', () => {
   // hz:57ef22f9:D13 (Anexo 20 del SAT, FormaPago): en TODA cuenta gana la forma con que se pagó la mayor parte, como en la global. Hasta el
   // 2-ene-2027 sólo pasaba con saldo o tipos de pago propios; en las demás mandaba la tarjeta aunque casi todo fuera efectivo.
   describe('hz:57ef22f9:D13 · cuenta mixta SIN saldo: también gana la forma de MAYOR importe; el emisor sigue saliendo del comercio', () => {
+    let n = 0
     const conComercio = (method: string, monto: number) => ({
+      id: `p${n++}`,
       method,
-      merchantAccountId: 'm1',
+      merchantAccountId: 'm1' as string | null,
       ecommerceMerchantId: null,
       tenderSatFormaPago: null,
       amount: D(monto),
@@ -221,6 +223,12 @@ describe('loadOrderForCfdiFromDb · tarjetas de regalo', () => {
       ['🔴 mitad y mitad ⇒ la de la tarjeta', [sinComercio('CASH', 58), tarjeta(58)], '04'],
       // Nadie dijo cómo se pagó lo más grande y no hay dónde decirlo: no se detiene en 99.
       ['🔴 tarjeta $16 + OTHER sin forma SAT $100 ⇒ tarjeta', [tarjeta(16), sinComercio('OTHER', 100)], '04'],
+      // El de la terminal es el que no dice su forma y es el mayor: se detiene en 99, no sale con la del abono chico.
+      [
+        '🔴 OTHER $100 con comercio y sin forma SAT + efectivo $16 ⇒ se detiene',
+        [conComercio('OTHER', 100), sinComercio('CASH', 16)],
+        '99',
+      ],
     ])('%s', async (_caso, payments, forma) => {
       expect(await formaDe(payments)).toBe(forma)
     })

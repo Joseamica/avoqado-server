@@ -417,6 +417,85 @@ describe('F6 · facturar desde Pedidos una venta que tuvo devolución', () => {
     expect((await facturaDe(t.id)).totalCents).toBe(5800)
   })
 
+  // La factura sale por lo que el cliente se quedó: su forma es la de la mayor parte de lo que QUEDÓ pagado, no de todo lo cobrado.
+  describe('hz:57ef22f9:D13 · venta pagada en dos formas y con devolución', () => {
+    /** Café $200 (0 %) + pan $300 (16 %) = $500, en efectivo y con la tarjeta de la terminal. */
+    async function ventaMixta(p: { efectivo: number; tarjeta: number }) {
+      const t = await venta([
+        { productId: p0, precio: 200 },
+        { productId: p16, precio: 300 },
+      ])
+      const tarjeta = await prisma.payment.findFirstOrThrow({ where: { orderId: t.id } })
+      await prisma.payment.update({ where: { id: tarjeta.id }, data: { amount: p.tarjeta, netAmount: p.tarjeta } })
+      const efectivo = await prisma.payment.create({
+        data: {
+          venueId,
+          orderId: t.id,
+          amount: p.efectivo,
+          feePercentage: 0,
+          feeAmount: 0,
+          netAmount: p.efectivo,
+          method: 'CASH',
+          status: 'COMPLETED',
+          createdAt: MAYO,
+        },
+      })
+      return { t, tarjeta: tarjeta.id, efectivo: efectivo.id }
+    }
+    /** El pan completo, devuelto del cobro indicado (`originalPaymentId`, como lo guardan el panel, el POS y la terminal). */
+    async function devolverElPan(t: Venta, originalPaymentId: string) {
+      const r = await refundItems(t, [{ productId: p16, precio: 300 }])
+      return prisma.payment.update({ where: { id: r.id }, data: { processorData: { ...r.processorData, originalPaymentId } } })
+    }
+    const formaEnviada = () => provider.createInvoice.mock.calls.at(-1)![0].formaPago
+
+    it('🔴 $320 en efectivo + $180 con tarjeta, y el pan se devuelve en efectivo ⇒ quedan $20 y $180: tarjeta; su sustituta, igual', async () => {
+      const v = await ventaMixta({ efectivo: 320, tarjeta: 180 })
+      await devolverElPan(v.t, v.efectivo)
+      const r = await facturar(v.t.id)
+      expect(r.status).toBe('STAMPED')
+      expect(await facturaDe(v.t.id)).toMatchObject({ totalCents: 20000, formaPago: '04' })
+      expect(formaEnviada()).toBe('04')
+      provider.cancelInvoice.mockResolvedValue({ status: 'canceled', cancelledAt: new Date() })
+      const s = await replaceCfdi({ cfdiId: r.cfdi.id, sandbox: true, expectedVenueId: venueId })
+      expect(s.sustituta).toMatchObject({ totalCents: 20000, formaPago: '04' })
+    })
+
+    it('🔴 al revés: $320 con tarjeta + $180 en efectivo, y el pan se devuelve a la tarjeta ⇒ efectivo', async () => {
+      const v = await ventaMixta({ efectivo: 180, tarjeta: 320 })
+      await devolverElPan(v.t, v.tarjeta)
+      expect((await facturar(v.t.id)).status).toBe('STAMPED')
+      expect(await facturaDe(v.t.id)).toMatchObject({ totalCents: 20000, formaPago: '01' })
+    })
+
+    it('por importe: la factura sale por el TOTAL con su nota, así que manda todo lo cobrado ⇒ efectivo', async () => {
+      const v = await ventaMixta({ efectivo: 320, tarjeta: 180 })
+      await refundAmount(v.t, 300)
+      expect((await facturar(v.t.id)).status).toBe('STAMPED')
+      expect(await facturaDe(v.t.id)).toMatchObject({ totalCents: 50000, formaPago: '01' })
+    })
+
+    it('🔴 ya en la global, con la nota del pan: la factura del cliente, por lo que quedó ⇒ tarjeta', async () => {
+      const v = await ventaMixta({ efectivo: 320, tarjeta: 180 })
+      await laGlobal()
+      const pan = await devolverElPan(v.t, v.efectivo)
+      await emitRefundCreditNote({ venueId, refundPaymentId: pan.id, sandbox: true })
+      expect((await facturar(v.t.id)).status).toBe('STAMPED')
+      expect(await facturaDe(v.t.id)).toMatchObject({ totalCents: 20000, formaPago: '04' })
+    })
+
+    it('🔴 salió completa de la global y DESPUÉS se devuelve el pan: su sustituta sigue por el total ⇒ todo lo cobrado, efectivo', async () => {
+      const v = await ventaMixta({ efectivo: 320, tarjeta: 180 })
+      await laGlobal()
+      const r = await facturar(v.t.id)
+      expect(r.cfdi).toMatchObject({ totalCents: 50000, formaPago: '01' })
+      await devolverElPan(v.t, v.efectivo)
+      provider.cancelInvoice.mockResolvedValue({ status: 'canceled', cancelledAt: new Date() })
+      const s = await replaceCfdi({ cfdiId: r.cfdi.id, sandbox: true, expectedVenueId: venueId })
+      expect(s.sustituta).toMatchObject({ totalCents: 50000, formaPago: '01' })
+    })
+  })
+
   it('🔴 Ruling M7 (controlador): la torta devuelta por lo que se le asignó y queda el pan ⇒ factura por lo comercial del pan, con el 1 ¢ REGISTRADO', async () => {
     // El ticket M7 de C3: pan $65 − $2.50 + 2 tortas de $58 (un renglón de cantidad 2), al 16 %, cobrado $178.50.
     const t = await prisma.order.create({

@@ -29,6 +29,7 @@ import {
   enviarIntentoCapturado,
   finalizarEmision,
   folioDe,
+  formaDeLaFactura,
   MOTIVO_AUTOFACTURA_CON_DEVOLUCION,
   PROCESANDO,
   ventaConDevolucion,
@@ -780,14 +781,16 @@ export function facturaDeRemanentes(
   previos: string[] = [],
 ): { entrada: EntradaDocumentalV1 | null; reasons: string[] } {
   const reasons = [...previos]
+  const paidCents = Object.values(b.bruto).reduce((s, c) => s + (c ?? 0), 0) // B10: lo extraído, no lo cobrado de la orden
+  const forma = formaDeLaFactura(bundle, paidCents)
   // B11 / C3-P8: el payload de la factura individual de HOY (el mismo que arma `capturarEntrada`) da las claves; su dinero no se usa.
   let venta: CreateInvoiceParams
   try {
     venta = buildCreateInvoiceParams(
       assembleSaleInput(bundle.order, {
         receptor: params.receptor,
-        paymentMethod: bundle.paymentMethod,
-        tenderSatFormaPago: bundle.tenderSatFormaPago ?? null,
+        paymentMethod: forma.paymentMethod,
+        tenderSatFormaPago: forma.tenderSatFormaPago ?? null,
         metodoPago: bundle.metodoPago,
         serie: bundle.emisor.serie ?? undefined,
         idempotencyKey: params.orderId,
@@ -834,7 +837,7 @@ export function facturaDeRemanentes(
     contratoDePrecio: bundle.order.contratoDePrecio ?? null,
     paymentStatus: bundle.order.paymentStatus ?? null,
     clasificacion: nom.clasificacion,
-    paidCents: Object.values(b.bruto).reduce((s, c) => s + (c ?? 0), 0), // B10: lo extraído, no lo cobrado de la orden
+    paidCents,
     montos: nom.montos,
     renglones: nom.renglones,
     params: { ...venta, items },
