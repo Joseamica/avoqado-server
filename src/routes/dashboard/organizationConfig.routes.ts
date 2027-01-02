@@ -645,8 +645,7 @@ router.patch('/team/:staffId/role', orgTeamMemberAccess, async (req: Request, re
     // mandando en todas (hz:0817eb11:D2). Se apartan las dueñas del negocio y se cuenta después: si dos se bajan a la vez, una espera y
     // ya ve lo que guardó la otra. La invitada que no ha aceptado (persona apagada) no cuenta como otra dueña. También se aparta el
     // registro de la persona, sea cual sea: si otra petición la está haciendo dueña, se espera y se ve (hz:0817eb11:D2).
-    let administrabaLaOrganizacion = false
-    const esUltimaDuena = await withDeadlockRetry(
+    const { esUltimaDuena, administrabaLaOrganizacion } = await withDeadlockRetry(
       async tx => {
         const apartadas = await tx.$queryRaw<Array<{ staffId: string; role: OrgRole; vigente: boolean }>>`
           SELECT so."staffId", so.role, (s.active AND so."leftAt" IS NULL) AS vigente FROM "StaffOrganization" so
@@ -657,7 +656,9 @@ router.patch('/team/:staffId/role', orgTeamMemberAccess, async (req: Request, re
         const duenas = apartadas.filter(a => a.role === 'OWNER')
         const esDuena = duenas.some(d => d.staffId === staffId)
         const loSera = role === StaffRole.OWNER
-        if (esDuena && !loSera && !duenas.some(d => d.staffId !== staffId && d.vigente)) return true
+        if (esDuena && !loSera && !duenas.some(d => d.staffId !== staffId && d.vigente)) {
+          return { esUltimaDuena: true, administrabaLaOrganizacion: false }
+        }
         if (esDuena !== loSera) {
           await tx.staffOrganization.updateMany({
             where: { staffId, organizationId: orgId, isActive: true },
@@ -666,15 +667,15 @@ router.patch('/team/:staffId/role', orgTeamMemberAccess, async (req: Request, re
         }
         // Por debajo de Administrador tampoco administra la organización: con su registro ADMIN seguía en sus pantallas (hz:4ee4657b:D3).
         // `role` va en el WHERE para no tocar a quien sólo tiene lectura (VIEWER) y para saber si de verdad lo perdió.
-        if (ROLE_HIERARCHY[role] < ROLE_HIERARCHY.ADMIN) {
-          const { count } = await tx.staffOrganization.updateMany({
-            where: { staffId, organizationId: orgId, isActive: true, role: 'ADMIN' },
-            data: { role: 'MEMBER' },
-          })
-          administrabaLaOrganizacion = count > 0
-        }
+        const baja = ROLE_HIERARCHY[role] < ROLE_HIERARCHY.ADMIN
+        const { count } = baja
+          ? await tx.staffOrganization.updateMany({
+              where: { staffId, organizationId: orgId, isActive: true, role: 'ADMIN' },
+              data: { role: 'MEMBER' },
+            })
+          : { count: 0 }
         await tx.staffVenue.updateMany({ where: { staffId, venue: { organizationId: orgId } }, data: { role } })
-        return false
+        return { esUltimaDuena: false, administrabaLaOrganizacion: count > 0 }
       },
       { etiqueta: 'org-team' },
     )
