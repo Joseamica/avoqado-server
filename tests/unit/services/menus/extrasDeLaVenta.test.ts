@@ -81,8 +81,11 @@ describe('faltasDeLosExtras (D13)', () => {
     expect(faltasDeLosExtras([grupo({ required: true, minSelections: 0 })], [])).toEqual([])
   })
 
-  it('«una sola opción» no se exige: la TPV trata todo grupo como de varias (sólo manda el máximo)', () => {
-    expect(faltasDeLosExtras([grupo({ allowMultiple: false })], [extra('verde'), extra('roja')])).toEqual([])
+  // El DUEÑO pasa el grupo de «varias» a «elige una» desde la tablet: el máximo de antes (3, o ninguno) se queda guardado.
+  it.each([null, 3])('«elige una» es una aunque el máximo guardado sea %s', maxSelections => {
+    const g = grupo({ allowMultiple: false, maxSelections })
+    expect(faltasDeLosExtras([g], [extra('verde')])).toEqual([])
+    expect(faltasDeLosExtras([g], [extra('verde'), extra('roja')])[0]).toContain('máximo 1')
   })
 
   it('una opción repetida sin «repetir» no se rechaza por sí sola (versiones viejas); sólo cuenta para el máximo', () => {

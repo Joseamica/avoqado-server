@@ -10,18 +10,18 @@ import { writeLegacyActivityAuditTx } from '../activityAudit.service'
  * 🔴 Sólo cuenta como falta lo que la caja no deja armar con el catálogo vigente, para no tumbar ventas que la caja sí permite (medido
  * el 2-dic contra `ProductDetailSheet.kt` de la TPV y `SeleccionDeExtras.kt`/`ProductDetailPanel.kt`/`ModifierGroupSection.kt` de
  * ANDROID):
- * - Máximo del grupo: lo respeta la TPV. ANDROID sólo en el contador de «repetir»: sus casillas no (Codex r1 #2). Cada vez que se
- *   repite una opción cuenta como una selección más.
+ * - Máximo del grupo: lo respeta la TPV. ANDROID sólo en el contador de «repetir» (Codex r1 #2) y, desde hz:nube0000:na4a64f4, también
+ *   en sus casillas. Cada vez que se repite una opción cuenta como una selección más.
  * - Mínimo: sólo si el grupo es obligatorio (ANDROID no pide el mínimo de un opcional). Un obligatorio con mínimo 0 (datos viejos) no
  *   se exige: la TPV usa `minSelections` tal cual y el panel de ANDROID también.
  * - Tope propio de una opción (`maxQuantity`): sólo con «repetir»; ANDROID lo respeta y la TPV nunca repite.
- * - NO se exige «una sola opción» (`allowMultiple`): la TPV trata todo grupo como de varias (el servidor no le manda el tipo).
+ * - «Una sola opción» (`allowMultiple` apagado) es máximo 1: la TPV que rechaza (2.23.0+) y el POS la pintan como radio (hz:a66e7173:D18).
  * - NO se rechaza una opción repetida sin «repetir»: sólo cuenta para el máximo (no se sabe si alguna versión vieja la mandaba).
  * - Un grupo apagado no se revisa; un extra de un grupo que el producto no tiene no cuenta para ningún grupo suyo.
  *
  * Sólo RECHAZA la TPV (`/tpv/.../orders/with-items`), que crea la orden ANTES de cobrar y respeta en su pantalla el máximo y el mínimo.
  * La venta de mostrador de `/mobile` (ANDROID, la cola sin red, la máquina de efectivo) nunca se rechaza por esto: ANDROID recibe el
- * efectivo antes de crear la orden y sus casillas no respetan el máximo; ahí la venta se registra y se marca en la bitácora
+ * efectivo antes de crear la orden y sus versiones viejas no respetan el máximo en las casillas; ahí la venta se registra y se marca en la bitácora
  * (`VENTA_EXTRAS_FUERA_DE_REGLA`).
  */
 
@@ -46,8 +46,8 @@ export function faltasDeLosExtras(grupos: readonly GrupoDelProducto[], elegidos:
     if (!g.active) continue
     const delGrupo = elegidos.filter(e => e.groupId === g.id)
     const cuenta = delGrupo.length
-    // «Elige una» siempre deja elegir una, aunque el menú importado traiga máximo 0 (así la ofrecen todas las cajas).
-    const maximo = g.maxSelections != null && !g.allowMultiple ? Math.max(1, g.maxSelections) : g.maxSelections
+    // «Elige una» es una, diga lo que diga el máximo guardado: 0 (menú importado) o el 3 de cuando era «varias».
+    const maximo = g.allowMultiple ? g.maxSelections : 1
     if (maximo != null && cuenta > maximo) {
       faltas.push(`«${g.name}» permite elegir máximo ${veces(maximo)} y la venta trae ${cuenta}`)
     }
