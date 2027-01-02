@@ -128,6 +128,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- Un proveedor borrado ya se puede volver a dar de alta con el mismo nombre (hz:ca90a0aa:D3), desde el panel, el asistente o el conector: regresa el
+  mismo, sólo con los datos escritos ahora. Antes contestaba «Ya existe un proveedor…» y no salía en ninguna lista.
 - «Caja abierta» le llega en vivo al panel también cuando se abre desde el POS, y «Caja cerrada · Cierre automático» cuando al abrir se cierra solo el
   turno que quedó de otro día (hz:6ce9b604:D2). Antes sólo avisaba la terminal; lo demás se veía al recargar. El aviso sigue sin llevar importes.
 - Pasar una terminal a otra sucursal ya no se queda a medias si se pierde la respuesta del permiso y la app se reinicia (hz:f41aa8e2:D2):

@@ -175,14 +175,42 @@ export async function createSupplierInTx(tx: Prisma.TransactionClient, venueId: 
   const name = data.name.trim()
   // Serialize equal normalized names, including simultaneous MCP/dashboard/XML requests.
   await candadoDeNombre(tx, venueId, name)
-  const select = { id: true } as const
-  const existing =
-    (await tx.supplier.findUnique({ where: { venueId_name: { venueId, name } }, select })) ??
-    (await tx.supplier.findFirst({ where: { venueId, name: mismoNombre(name) }, orderBy: { id: 'asc' }, select }))
-  if (existing) {
+  const select = { id: true, deletedAt: true } as const
+  const igual = await tx.supplier.findUnique({ where: { venueId_name: { venueId, name } }, select })
+  const conEseNombre = (deletedAt: null | { not: null }) =>
+    tx.supplier.findFirst({ where: { venueId, name: mismoNombre(name), deletedAt }, orderBy: { id: 'asc' }, select })
+  if ((igual && !igual.deletedAt) || (await conEseNombre(null))) {
     // Sólo el aviso, con el nombre que escribió quien da de alta (nunca el guardado): los datos de esa ficha se ven en la lista de
     // proveedores, que pide su propio permiso.
     throw new BadRequestError(`Ya existe un proveedor llamado "${name}".`, 'SUPPLIER_NAME_ALREADY_EXISTS')
+  }
+  // hz:ca90a0aa:D3: el nombre es único contando a los borrados, y un borrado no sale en ninguna lista: regresa el MISMO, como un
+  // producto borrado (founder, 29-sep: docs/decisiones-de-producto/precedentes.md del workspace). Sólo con lo que se escribió ahora:
+  // lo que se dejó vacío queda vacío, para que no vuelva en silencio un correo viejo ni se le enseñe a quien no puede ver la ficha.
+  const borrado = igual ?? (await conEseNombre({ not: null }))
+  if (borrado) {
+    return tx.supplier.update({
+      where: { id: borrado.id },
+      data: {
+        name,
+        contactName: data.contactName ?? null,
+        email: data.email ?? null,
+        phone: data.phone ?? null,
+        website: data.website ?? null,
+        address: data.address ?? null,
+        city: data.city ?? null,
+        state: data.state ?? null,
+        country: data.country,
+        zipCode: data.zipCode ?? null,
+        taxId: data.taxId ?? null,
+        leadTimeDays: data.leadTimeDays,
+        minimumOrder: data.minimumOrder ?? null,
+        notes: data.notes ?? null,
+        active: true,
+        deletedAt: null,
+        deletedBy: null,
+      },
+    })
   }
   return tx.supplier.create({ data: { ...data, name, venueId } })
 }
