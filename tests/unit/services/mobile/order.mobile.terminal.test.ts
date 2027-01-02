@@ -153,6 +153,7 @@ const pagar = (extra: Record<string, unknown>) => payCashOrder(VENUE, 'order-1',
 
 beforeEach(() => {
   jest.clearAllMocks()
+  prismaMock.upsellRule.groupBy.mockResolvedValue([]) // D27: ningún producto trae un descuento de una sugerencia
   filas = []
   ordenGuardada = null
   prismaMock.$transaction.mockImplementation(async (callback: any) => callback(prismaMock))

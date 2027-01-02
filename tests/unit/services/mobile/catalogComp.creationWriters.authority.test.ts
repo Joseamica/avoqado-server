@@ -174,6 +174,7 @@ describe('R1 — todos los escritores de creación que consumen Discount mutable
 
   beforeEach(() => {
     jest.clearAllMocks()
+    prismaMock.upsellRule.groupBy.mockResolvedValue([]) // D27: ningún producto trae un descuento de una sugerencia
     mockCanComp = false
     mode = 'mobile-custom'
     order = null

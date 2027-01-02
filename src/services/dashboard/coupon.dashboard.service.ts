@@ -20,6 +20,7 @@ import { bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { ahorroDeAplicaciones, ahorroDelCanje } from '../shared/aplicacionDelDescuento'
 import { EN_LA_CAJA_SIN_CUPON, exigirQueNoSePongaSolo } from '../shared/descuentoSoloEnLaCajaTx'
+import { grupoDelCliente } from '../shared/decidirAutomatico'
 import { getContext } from '@/observability/executionContext'
 import { horarioEnPalabras, isWithinVenueSchedule } from '@/utils/datetime'
 
@@ -113,7 +114,17 @@ export interface CouponValidationResult {
     }
   }
   error?: string
-  errorCode?: 'NOT_FOUND' | 'INACTIVE' | 'EXPIRED' | 'NOT_STARTED' | 'OUT_OF_SCHEDULE' | 'USAGE_LIMIT' | 'MIN_PURCHASE' | 'CUSTOMER_LIMIT'
+  errorCode?:
+    | 'NOT_FOUND'
+    | 'INACTIVE'
+    | 'EXPIRED'
+    | 'NOT_STARTED'
+    | 'OUT_OF_SCHEDULE'
+    | 'USAGE_LIMIT'
+    | 'MIN_PURCHASE'
+    | 'CUSTOMER_LIMIT'
+    | 'CUSTOMER_REQUIRED'
+    | 'NOT_IN_CUSTOMER_GROUP'
   /** OUT_OF_SCHEDULE: cuándo sí vale, en palabras («lun a vie, de 5:00 pm a 7:00 pm»). */
   horario?: string
   /** MIN_PURCHASE: la compra mínima; CUSTOMER_LIMIT: los usos por cliente. Para que quien muestre el rechazo arme su texto. */
@@ -685,7 +696,7 @@ export async function bulkGenerateCouponCodes(venueId: string, data: BulkGenerat
  * @param venueId - Venue ID (multi-tenant filter)
  * @param code - Coupon code to validate
  * @param orderTotal - Order total (for min purchase check)
- * @param customerId - Customer ID (for per-customer limit check)
+ * @param customerId - Customer ID (for the per-customer limit and the customer-group checks)
  * @param db - Previews use the global client; the TPV apply passes its Order-locked transaction
  * @param opciones.yaPuesto - The coupon was accepted earlier and this is the charge: its days and hours no longer reject it
  */
@@ -713,6 +724,7 @@ export async function validateCouponCode(
           type: true,
           value: true,
           scope: true,
+          customerGroupId: true,
           maxDiscountAmount: true,
           active: true,
           requiresApproval: true,
@@ -817,6 +829,20 @@ export async function validateCouponCode(
     }
   }
 
+  // hz:2d85d6fc:D22: el código de un grupo de clientes sólo le vale a su gente, también al cobrar lo ya puesto: al cliente lo pudieron
+  // cambiar después de teclearlo. Manda el alcance: uno que el dueño pasó a «Orden Completa» conserva su grupo guardado, y es para todos.
+  const { scope, customerGroupId } = coupon.discount
+  if (scope === 'CUSTOMER_GROUP') {
+    const suGrupo = await grupoDelCliente(db, venueId, customerId)
+    if (!suGrupo || suGrupo !== customerGroupId) {
+      return {
+        valid: false,
+        error: 'Coupon is only for customers of a specific group',
+        errorCode: customerId ? 'NOT_IN_CUSTOMER_GROUP' : 'CUSTOMER_REQUIRED',
+      }
+    }
+  }
+
   // Check per-customer usage limit: el del código o, si no trae, el del descuento (sus usos con cualquier código suyo).
   const porCliente = coupon.maxUsesPerCustomer ?? coupon.discount.maxUsesPerCustomer
   if (porCliente != null && customerId) {
@@ -848,7 +874,8 @@ export async function validateCouponCode(
         name: coupon.discount.name,
         type: coupon.discount.type,
         value: Number(coupon.discount.value),
-        scope: coupon.discount.scope,
+        // Revisado su grupo, es uno de toda la cuenta. Las apps instaladas y `cuponDeLaVenta` sólo aceptan ORDER.
+        scope: scope === 'CUSTOMER_GROUP' ? 'ORDER' : scope,
         maxDiscountAmount: coupon.discount.maxDiscountAmount ? Number(coupon.discount.maxDiscountAmount) : null,
         requiresApproval: coupon.discount.requiresApproval,
         isAutomatic: coupon.discount.isAutomatic,

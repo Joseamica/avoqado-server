@@ -88,8 +88,10 @@ import {
 } from '../kds/kitchenTicketAuthoring.service'
 import {
   anotarPreciosRespetadosEnTx,
+  anotarRenglonSinPermisoEnTx,
   buildOrderItemsData,
   CreateOrderItemInput,
+  juzgarDescuentosDeRenglonEnTx,
   membresiaDeLaSesion,
   pideAprobacionDeGerente,
   ponerCortesias,
@@ -98,6 +100,7 @@ import {
   registrarCortesiasEnTx,
   validarCortesias,
   type CreateOrderInput,
+  type JuicioDeRenglones,
 } from './order.mobile.service'
 import { assertPreparationAuthoringAccess } from '../kds/kitchenDisplayStations'
 import { applyPromotionToOrder } from '../promotions/promotion.service'
@@ -117,6 +120,10 @@ export interface AreaTicketLineInput {
   notes?: string | null
   modifierIds?: string[]
   discountId?: string | null
+  /** D27: el código del gerente para el descuento de este producto, como en Mostrador. */
+  autorizacionDelDescuento?: string | null
+  /** D27: lo trajo una sugerencia de «¿Algo más?», no una persona. */
+  descuentoSugerido?: boolean
   /** D4 (18-nov): motivo y comentario del descuento, como en Mostrador. Nunca rechaza: se recortan y se copian como texto. */
   discountReason?: string | null
   discountReasonComment?: string | null
@@ -126,7 +133,12 @@ export interface AreaTicketLineInput {
   catalogAt?: string | null
 }
 
-export interface IssueAreaTicketInput extends Pick<CreateOrderInput, 'canCompItems' | 'performedBy' | 'aprobacionDelDescuento'> {
+/** D27: con qué se juzga el descuento puesto a mano en un producto (`juzgarDescuentosDeRenglonEnTx`). */
+type PermisoDelRenglon = Pick<CreateOrderInput, 'descuentoConPermisoPropio' | 'descuentoDeRenglonConPin' | 'ventaDelDescuento'>
+
+export interface IssueAreaTicketInput
+  extends Pick<CreateOrderInput, 'canCompItems' | 'performedBy' | 'aprobacionDelDescuento'>,
+    PermisoDelRenglon {
   idempotencyKey: string
   deviceUid: string
   staffId?: string | null
@@ -147,6 +159,7 @@ export interface CheckoutMutationInput {
 
 export interface MaterializeCheckoutInput
   extends CheckoutMutationInput,
+    PermisoDelRenglon,
     Pick<CreateOrderInput, 'canCompItems' | 'performedBy' | 'aprobacionDelDescuento'> {
   normalItems?: CreateOrderItemInput[]
   source?: 'AVOQADO_IOS' | 'AVOQADO_ANDROID' | 'TPV' | 'POS'
@@ -1233,6 +1246,8 @@ export async function issueAreaTicket(venueId: string, input: IssueAreaTicketInp
             input.aprobacionDelDescuento && discounts.some(pideAprobacionDeGerente)
               ? await membresiaDeLaSesion(tx, venueId, input.performedBy)
               : null
+          // D27: el descuento puesto a mano en un producto, con permiso propio o con el código del gerente de ESE renglón.
+          const juicio = await juzgarDescuentosDeRenglonEnTx(tx, venueId, input, ticket.id, false, input.lines, discounts)
           const createdLines: Array<{ id: string }> = []
           for (const [index, snapshot] of snapshots.entries()) {
             const descuento = discounts.find(d => d.id === snapshot.appliedDiscountId)
@@ -1253,13 +1268,30 @@ export async function issueAreaTicket(venueId: string, input: IssueAreaTicketInp
                   appliedDiscountId: snapshot.appliedDiscountId,
                   discountReason: motivos[index].reason ?? null,
                   discountReasonComment: motivos[index].reasonComment ?? null,
-                  discountAuthorizedById: aprobo && pideAprobacionDeGerente(descuento) ? aprobo : null,
+                  discountAuthorizedById:
+                    aprobo && pideAprobacionDeGerente(descuento)
+                      ? aprobo
+                      : ((descuento && juicio.firmas.get(descuento.id)?.autorizadoPor) ?? null),
                   taxAmount: new Prisma.Decimal(snapshot.taxAmount),
                   total: new Prisma.Decimal(snapshot.total),
                   notes: snapshot.notes,
                 },
               }),
             )
+          }
+          for (const snapshot of snapshots) {
+            const descuento = discounts.find(d => d.id === snapshot.appliedDiscountId)
+            if (!descuento || !juicio.sinPermiso.has(descuento.id)) continue
+            await anotarRenglonSinPermisoEnTx(tx, {
+              venueId,
+              entity: 'AreaTicket',
+              entityId: ticket.id,
+              staffId: input.performedBy ?? null,
+              aplicadoPor: await membresiaDeLaSesion(tx, venueId, input.performedBy),
+              discount: descuento,
+              pesos: Number(snapshot.discountAmount),
+              enLaCola: false,
+            })
           }
           if (isExternal) {
             await tx.areaTicketExternalSettlement.create({
@@ -2294,6 +2326,8 @@ async function crearEspejosDeLosSueltos(
     motivosPorRenglon: Map<string, MotivoDeDescuento>
     automaticos: AutomaticoDelRenglon[]
     ajustes: Array<{ itemId: string; pesos: number }>
+    /** D27: quién autorizó con su código cada descuento puesto a mano. */
+    firmas: JuicioDeRenglones['firmas']
   },
 ): Promise<void> {
   const grupos = new Map<string, FilaDeLaVenta>()
@@ -2328,14 +2362,15 @@ async function crearEspejosDeLosSueltos(
   for (const r of conDescuento) {
     const discount = p.discounts.find(d => d.id === r.appliedDiscountId)!
     const motivo = p.motivosPorRenglon.get(r.id) ?? {}
+    const firma = p.firmas.get(discount.id)
     const aprobador = aprobo && pideAprobacionDeGerente(discount) ? aprobo : null
     const llave = JSON.stringify([discount.id, motivo.reason ?? null, motivo.reasonComment ?? null, aprobador])
     const grupo =
       grupos.get(llave) ??
       ({
         discount,
-        appliedById: aprobador ?? otorgadoPor,
-        ...(aprobador ? { authorizedById: aprobador } : {}),
+        appliedById: aprobador ?? firma?.aplico ?? otorgadoPor,
+        ...((aprobador ?? firma) ? { authorizedById: aprobador ?? firma!.autorizadoPor } : {}),
         motivo,
         renglones: [],
       } as FilaDeLaVenta)
@@ -2664,6 +2699,22 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
             renglones: renglonesDeVale,
             descuentos: descuentosDeValesDeLaSesion,
           })
+          // D27: sólo lo que agrega la caja; lo que trae cada vale ya se juzgó al emitirlo.
+          const juicio = await juzgarDescuentosDeRenglonEnTx(tx, venueId, input, order.id, false, deCatalogo, normalBuild.discounts)
+          for (const suelto of sueltos) {
+            const descuento = normalBuild.discounts.find(d => d.id === suelto.appliedDiscountId)
+            if (!descuento || !juicio.sinPermiso.has(descuento.id) || automaticos.some(a => a.itemId === suelto.id)) continue
+            await anotarRenglonSinPermisoEnTx(tx, {
+              venueId,
+              entity: 'Order',
+              entityId: order.id,
+              staffId: input.performedBy ?? null,
+              aplicadoPor: await membresiaDeLaSesion(tx, venueId, input.performedBy),
+              discount: descuento,
+              pesos: Number(suelto.discountAmount),
+              enLaCola: false,
+            })
+          }
           // Los sueltos de la caja: los dio la caja, con su motivo y la aprobación de esta sesión (como `addAreaTicketItems`).
           await crearEspejosDeLosSueltos(tx, {
             venueId,
@@ -2674,6 +2725,7 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
             motivosPorRenglon: normalBuild.motivosPorRenglon,
             automaticos,
             ajustes: normalBuild.ajustesDePrecio,
+            firmas: juicio.firmas,
             ...(input.aprobacionDelDescuento && input.performedBy ? { apruebaLaSesion: input.performedBy } : {}),
           })
           await registrarCortesiasEnTx(tx, {

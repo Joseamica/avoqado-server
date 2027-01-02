@@ -81,6 +81,7 @@ const descuento = (extra: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   jest.clearAllMocks()
+  prismaMock.upsellRule.groupBy.mockResolvedValue([]) // D27: ningún producto trae un descuento de una sugerencia
   prismaMock.orderAction = { create: jest.fn() }
   prismaMock.$transaction.mockImplementation(async (callback: any) => callback(prismaMock))
   prismaMock.staff.findUnique.mockResolvedValue({ id: 'staff-1', venueId: 'venue-1' })
@@ -93,7 +94,6 @@ beforeEach(() => {
   prismaMock.activityLog.create.mockResolvedValue({ id: 'log-1' })
   prismaMock.$queryRaw.mockResolvedValue([])
 })
-
 
 describe('el centavo: renglón y descuento en centavos enteros, como las apps', () => {
   it('🔴 $21.35 al 10 % → descuento $2.14 (como las apps), no $2.13', async () => {
@@ -122,7 +122,10 @@ describe('el centavo: renglón y descuento en centavos enteros, como las apps', 
   })
 
   it('$100 al 10 % sigue en $10 y un fijo de $5 en $5 (regresión)', async () => {
-    prismaMock.discount.findMany.mockResolvedValue([descuento(), descuento({ id: 'disc-5', name: '$5', type: 'FIXED_AMOUNT', value: new Decimal(5) })])
+    prismaMock.discount.findMany.mockResolvedValue([
+      descuento(),
+      descuento({ id: 'disc-5', name: '$5', type: 'FIXED_AMOUNT', value: new Decimal(5) }),
+    ])
     await crear({
       items: [
         { productId: 'prod-1', quantity: 1, discountId: 'disc-10', externalId: 'e1' },

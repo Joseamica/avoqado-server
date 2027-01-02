@@ -65,6 +65,7 @@ function crear(items: unknown[]) {
 
 beforeEach(() => {
   jest.clearAllMocks()
+  prismaMock.upsellRule.groupBy.mockResolvedValue([]) // D27: ningún producto trae un descuento de una sugerencia
   prismaMock.orderAction = { create: jest.fn() }
   prismaMock.$transaction.mockImplementation(async (callback: any) => callback(prismaMock))
   prismaMock.staff.findUnique.mockResolvedValue({ id: 'staff-1', venueId: 'venue-1' })

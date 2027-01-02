@@ -57,7 +57,7 @@ export async function cuentaConBeneficios(venueId: string, ahora: Date = new Dat
       OR EXISTS (
         SELECT 1 FROM "CouponCode" c JOIN "Discount" d ON d.id = c."discountId"
         WHERE d."venueId" = ${venueId} AND c.active AND d.active
-          AND d.scope = 'ORDER' AND d."requiresApproval" = false AND d.type <> 'COMP'
+          AND d.scope IN ('ORDER', 'CUSTOMER_GROUP') AND d."requiresApproval" = false AND d.type <> 'COMP'
           AND (c."maxUses" IS NULL OR c."currentUses" < c."maxUses") AND (d."maxTotalUses" IS NULL OR d."currentUses" < d."maxTotalUses")
           AND (c."validFrom" <= ${utcTs(ahora)} OR (c."validFrom" IS NULL AND (d."validFrom" IS NULL OR d."validFrom" <= ${utcTs(ahora)})))
           AND (c."validUntil" >= ${utcTs(ahora)} OR (c."validUntil" IS NULL AND (d."validUntil" IS NULL OR d."validUntil" >= ${utcTs(ahora)})))

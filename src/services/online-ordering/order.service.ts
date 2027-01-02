@@ -1180,7 +1180,11 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
     }
     // hz:2eb4740a:D4: el cupón se PONE al pedir, y un guardado no canjea nada hasta que llega: si hoy no sirve (sus días y horas, su
     // vigencia, sus usos) se dice aquí, como en el pedido normal. Al llegar su horario ya no se mira; lo demás, sí.
-    if (alLlegar && eleccion?.cupon && !(await validateCouponCode(input.venueId, eleccion.cupon)).valid) {
+    if (
+      alLlegar &&
+      eleccion?.cupon &&
+      !(await validateCouponCode(input.venueId, eleccion.cupon, undefined, customerId ?? undefined)).valid
+    ) {
       throw await precioCambiadoConBeneficios(input.venueId, input.items, customerId, eleccion, 'CUPON', horaDeVenta)
     }
     if (requiresAcceptance) {

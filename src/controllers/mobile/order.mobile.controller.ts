@@ -262,6 +262,7 @@ export function leerVentaDeMostrador(
     createdAtLocal,
     paymentMethod,
     cortesiaDeCuentaConPin,
+    descuentoDeRenglonConPin,
   } = body
   const turnoDeLaVenta = turnoDeLaVentaDelCuerpo(body)
   if (!turnoDeLaVenta.valido) return { error: TURNO_DE_LA_VENTA_INVALIDO }
@@ -464,6 +465,8 @@ export function leerVentaDeMostrador(
         : {}),
       // hz:e0b12f00:D2: «esta app pide el PIN de gerente antes de mandar un descuento de cuenta que regala». Sólo el `true` literal.
       cortesiaDeCuentaConPin: cortesiaDeCuentaConPin === true,
+      // D27 (hz:2d85d6fc:D27): «esta caja pide el código al poner un descuento a un producto». Sólo el `true` literal.
+      descuentoDeRenglonConPin: descuentoDeRenglonConPin === true,
       createdAtLocal: typeof createdAtLocal === 'number' || typeof createdAtLocal === 'string' ? createdAtLocal : null,
       // «Cobrar sin red» (D4): el turno en que se vendió, sólo en un replay de la cola. Sólo puede dejar la orden sin turno.
       shiftIdDeLaVenta: turnoDeLaVenta.turno,
@@ -513,9 +516,9 @@ export async function autoridadDeLaVenta(
   }
 }
 
-/** D6 · B: la venta puede aplicar algo que pide `discounts:apply` (descuento de cuenta o promoción): vale la pena mirar el permiso. */
+/** D6 · B: la venta puede aplicar algo que pide `discounts:apply` (de cuenta, promoción o D27, un producto): vale la pena mirar el permiso. */
 export const puedePedirDescuentoDeCuenta = (venta: orderMobileService.CreateOrderInput): boolean =>
-  !!venta.orderDiscountId || (venta.discount ?? 0) > 0 || venta.items.some(item => !!item.promotionRef)
+  !!venta.orderDiscountId || (venta.discount ?? 0) > 0 || venta.items.some(item => !!item.promotionRef || !!item.discountId)
 
 /**
  * D6 · B: lo que el escritor recibe para juzgar el descuento de cuenta: el permiso propio de la SESIÓN (también lo lee el descuento

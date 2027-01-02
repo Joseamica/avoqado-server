@@ -162,7 +162,7 @@
       ]
     },
     "android/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "95ab0b682a3b1464932c355d95178356fe0d4b3f57cd60e2b233e98dea144fec",
+      "sha256": "dbc5dd24e358908e4e631f3234c544a164093f0d010395cbc8923a4cf7a745df",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -218,7 +218,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "058c34311423ea24ba7fa89e013f225bbbe9b46fae6ed9691f3d344be97b1038",
+      "sha256": "71aa03b2e2f524e1982ffbaba1c2be93ca254b714a8da72cd08765e3ce6f426b",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -564,7 +564,7 @@
       ]
     },
     "android/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "8cfbba4cd24a2b314881c620d16095ca33168b322d04a85ec5b7acb116c739ad",
+      "sha256": "67f6f85ac2c1a1e6f6cfa09ad6fade0774d5b3466533d0ae83c79e11a30390c1",
       "requiredPermissions": []
     },
     "android/ordenes/para-llevar-entrega-o-recoger": {
@@ -1664,7 +1664,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/promociones/crear-o-editar-cupon": {
-      "sha256": "9f16116b8e668d301b2c166a7b76668f5ecd13d6af81e67a800ac3b88dcfef52",
+      "sha256": "39081d705a0ff6d50d23198a7f53d7720058d714b0f2baa92e3a2840caf783f4",
       "requiredPermissions": [
         "coupons:read"
       ],
@@ -2194,7 +2194,7 @@
       ]
     },
     "tpv/cobro/aplicar-descuento-o-cupon": {
-      "sha256": "0d48dde1bf340b0aace4d326c65cddb0ecedfbdf59b192c1cae1e075b51b2451",
+      "sha256": "a7a86383a585f6c18da8967dccbf31337f6f39b14774fcf794a116bbfbbdb525",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -2336,7 +2336,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "83f9adbda6790d81ada99bd1f0378ae2296c7dd1b827a4f8191dd303dc567d61",
+      "sha256": "f7ad8ec7024d04ca1b788f3164ca92f6a0184472be8ae3e25467df922f36a3b3",
       "requiredPermissions": [
         "discounts:apply"
       ],
@@ -2621,7 +2621,7 @@
       ]
     },
     "windows/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "35e40980de9e9ed0cdfc683a13cd0d029d567a203c4f06d926a474180571431f",
+      "sha256": "f011ad136f5ae24a53532a90fd9e886c44aff01bec341813ccfc9b895d894626",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -2683,7 +2683,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "a26383fa68f527f25264e352c8d9bae42b0ee0843c7b3213a34f271bfbcb59c0",
+      "sha256": "ffc6c9de0b482cfcd0754514bad93f0efa375f000c26bb9526ae58cf5ae02ef4",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -3043,7 +3043,7 @@
       ]
     },
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "53183dca579b950e400709e907fdb8c1aed04d0c284653c4868a3baa8d621086",
+      "sha256": "1828fe3ca3a2ed38517c092140d9f5449a3e31c43f7b95fba3ebed7edec1b43b",
       "requiredPermissions": []
     },
     "windows/ordenes/para-llevar-entrega-o-recoger": {

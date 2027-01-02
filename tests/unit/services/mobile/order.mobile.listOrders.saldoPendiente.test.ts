@@ -10,7 +10,7 @@ const orden = (o: Record<string, unknown> = {}) => ({
   subtotal: 100, discountAmount: 0, taxAmount: 0, serviceChargeAmount: 0, tipAmount: 0, total: 100,
   contratoDePrecio: 'IVA_INCLUIDO', thirdPartyCashDue: null, cashTipDue: null, areaDeliveryCode: null, areaTicketCode: null,
   tableId: null, servedBy: null, servedById: null, customerName: null, createdAt: new Date('2026-11-10T17:00:00Z'),
-  _count: { items: 1 }, items: [], payments: [], serviceCharges: [], orderDiscounts: [], promotions: [], ...o,
+  _count: { items: 1, promotions: 0 }, items: [], payments: [], serviceCharges: [], orderDiscounts: [], promotions: [], ...o,
 })
 
 beforeEach(() => {
@@ -144,5 +144,14 @@ describe('detalle del POS de una cuenta con anticipo pagado en línea', () => {
     const d = await getOrder('v1', 'o1')
     expect(d.payments.map(p => p.amount)).toEqual([40])
     expect(d.pagadoEnLineaCents).toBe(0)
+  })
+})
+
+it('hz:2d85d6fc:D24: en la lista un combo cuenta como un producto, igual que en el detalle', async () => {
+  prismaMock.order.findMany.mockResolvedValue([orden({ _count: { items: 1, promotions: 1 } })])
+  expect((await listOrders('v1', { page: 1, pageSize: 20 })).data[0].itemCount).toBe(2)
+  expect((prismaMock.order.findMany as jest.Mock).mock.calls[0][0].include._count.select).toEqual({
+    items: { where: { orderPromotionId: null } },
+    promotions: { where: { items: { some: {} } } },
   })
 })

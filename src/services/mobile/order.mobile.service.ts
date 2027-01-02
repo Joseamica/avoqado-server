@@ -269,6 +269,7 @@ import {
   membresiasVivasEnTx,
   reclamarPinDeCuentaEnTx,
   type AutorizacionAtada,
+  type ReclamoDelPinDeCuenta,
   type ValorDelPin,
 } from './permission-override.mobile.service'
 import { llaveDeLaCuentaConSaldo } from './llaveDeLaCuentaConSaldo'
@@ -457,6 +458,10 @@ export interface CreateOrderItemInput extends LoQueDiceElRenglon {
    *  (order.tpv.service.ts). Validated the same way: must exist, belong to
    *  this venue, and be currently active/within its validity window. */
   discountId?: string | null
+  /** D27: el código del gerente para el descuento que la caja puso A MANO en este renglón (`juzgarDescuentosDeRenglonEnTx`). */
+  autorizacionDelDescuento?: string | null
+  /** D27: la caja dice que este descuento lo trajo una sugerencia de «¿Algo más?» que se aceptó, no una persona. */
+  descuentoSugerido?: boolean
   /**
    * hz:3d4be3d8:D3: el descuento que la caja puso SOLA en este renglón, con la regla que firmó el SERVIDOR (`decidirAutomatico.ts`). Sólo
    * cuenta en un producto sin otra rebaja (`discountId`, cortesía, «Ajuste de precio», promoción): si la hay, manda la otra.
@@ -533,6 +538,11 @@ export interface CreateOrderInput {
    * Como `stampRewardAware`: una marca de capacidad del cuerpo, porque WINDOWS no manda el número de compilación de Play.
    */
   cortesiaDeCuentaConPin?: boolean
+  /**
+   * D27 (hz:2d85d6fc:D27): «esta caja pide el código del gerente al poner un descuento a un producto». Sólo con ella se rechaza en línea uno
+   * sin permiso ni código; una caja sin actualizar entra y queda marcada (`DESCUENTO_SIN_PERMISO`).
+   */
+  descuentoDeRenglonConPin?: boolean
   orderType?: 'DINE_IN' | 'TAKEOUT' | 'DELIVERY' | 'PICKUP'
   source?: 'AVOQADO_IOS' | 'AVOQADO_ANDROID' | 'TPV' | 'KIOSK' | 'QR' | 'WEB' | 'APP' | 'PHONE' | 'POS'
   tableId?: string | null
@@ -1179,8 +1189,9 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
         servedBy: {
           select: { firstName: true, lastName: true },
         },
+        // Un combo cuenta como un producto, igual que en el detalle y en el carrito (hz:2d85d6fc:D24).
         _count: {
-          select: { items: true },
+          select: { items: { where: { orderPromotionId: null } }, promotions: { where: { items: { some: {} } } } },
         },
         // hz:15ec4b14:D20: de quién es la cuenta, como en «Cuentas por cobrar» de la terminal. Sólo el nombre.
         customer: { select: { firstName: true, lastName: true } },
@@ -1236,7 +1247,7 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
       taxAmount: Number(order.taxAmount),
       discountAmount: Number(order.discountAmount),
       total: Number(order.total),
-      itemCount: order._count.items,
+      itemCount: order._count.items + order._count.promotions,
       staffName: order.servedBy ? `${order.servedBy.firstName} ${order.servedBy.lastName}`.trim() : null,
       customerName:
         order.customerName?.trim() || nombreDeLaClienta(order.customer) || nombreDeLaClienta(order.orderCustomers?.[0]?.customer),
@@ -1614,6 +1625,139 @@ async function juzgarDescuentoDeCuentaEnTx(
   // con el teclado del gerente (su PIN sería de la llave vieja). ANDROID muestra este texto tal cual (mismo código que el de arriba).
   if (juzga.etiquetaQueCambioDeAlcance != null) throw descuentoQueCambioDeAlcance(juzga.etiquetaQueCambioDeAlcance)
   throw new DescuentoDeCuentaSinPermisoError()
+}
+
+/** El valor de la llave, como lo arma la caja (`valorDelPinDeCuenta`): % en diezmilésimas hacia arriba, monto en centavos half-up. */
+const elValorDe =
+  (d: { [key: string]: any }) =>
+  (v: ValorDelPin): boolean => {
+    const valor = new Prisma.Decimal(d.value.toString())
+    if (d.type === 'PERCENTAGE') return v.tipo === 'p' && valor.mul(10000).toDecimalPlaces(0, Prisma.Decimal.ROUND_CEIL).eq(v.n)
+    if (d.type === 'FIXED_AMOUNT') return v.tipo === 'm' && valor.mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).eq(v.n)
+    return false
+  }
+
+/** D27: por descuento (su id), quién pidió el código y qué gerente lo dio; y los que entraron sin permiso ni código. */
+export type JuicioDeRenglones = {
+  firmas: Map<string, { aplico: string | null; autorizadoPor: string }>
+  sinPermiso: Set<string>
+}
+
+/**
+ * 🔴 DINERO (D27, hz:2d85d6fc:D27, founder 4-dic «A», como Square). El descuento del catálogo que alguien puso A MANO en un producto pide
+ * `discounts:apply`, como el de toda la cuenta (`juzgarDescuentoDeCuentaEnTx`): pasa con el permiso de la sesión, o con el código del gerente
+ * que trae ESE renglón, atado al descuento, al carrito y al valor, que la venta gasta. Si no: de la cola entra marcado (ya se cobró); en
+ * línea, 403 a la caja que ya pide el código; una sin actualizar entra marcada. Se mira el `discountId` del cuerpo, nunca el
+ * `appliedDiscountId` guardado, que también llevan los que la caja pone sola.
+ *
+ * No juzga lo que ya juzgó otro candado (COMP: `orders:comp`; «Requiere aprobación»: D4) ni lo que se aceptó en «¿Algo más?» (founder 4-dic:
+ * lo que se pone solo no pide permiso): la caja lo dice (`descuentoSugerido`) y el negocio tiene esa sugerencia activa para ESE producto.
+ * Una caja sin actualizar no sabe decirlo, así que le basta la sugerencia.
+ * ponytail: la firma va por descuento, no por renglón: si dos gerentes autorizan el mismo en dos productos, firma el último; cada código
+ * conserva el suyo.
+ */
+export async function juzgarDescuentosDeRenglonEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  input: Pick<CreateOrderInput, 'descuentoConPermisoPropio' | 'descuentoDeRenglonConPin' | 'ventaDelDescuento' | 'performedBy'>,
+  ventaId: string,
+  enLaCola: boolean,
+  renglones: ReadonlyArray<Pick<CreateOrderItemInput, 'productId' | 'discountId' | 'autorizacionDelDescuento' | 'descuentoSugerido'>>,
+  discounts: ReadonlyArray<{ id: string; [key: string]: any }>,
+): Promise<JuicioDeRenglones> {
+  const juicio: JuicioDeRenglones = { firmas: new Map(), sinPermiso: new Set() }
+  if (input.descuentoConPermisoPropio === true) return juicio
+  const aMano = renglones.flatMap(renglon => {
+    const discount = discounts.find(d => d.id === renglon.discountId)
+    return discount && discount.type !== 'COMP' && !pideAprobacionDeGerente(discount) ? [{ renglon, discount }] : []
+  })
+  if (aMano.length === 0) return juicio
+  const sugeridos = await tx.upsellRule.groupBy({
+    by: ['suggestedProductId', 'linkedDiscountId'],
+    where: {
+      venueId,
+      OR: aMano.flatMap(({ renglon, discount }) => {
+        if (!renglon.productId) return []
+        // Vendida sin red: la regla pudo apagarse antes de que subiera, y la cajera cumplió. Basta que haya existido.
+        const yaTermino = enLaCola && renglon.descuentoSugerido === true
+        return [
+          { suggestedProductId: renglon.productId, linkedDiscountId: discount.id, ...(yaTermino ? {} : { status: 'ACTIVE' as const }) },
+        ]
+      }),
+    },
+  })
+  // Un renglón partido lleva el mismo código en sus dos mitades: se reclama una vez.
+  const reclamos = new Map<string, ReclamoDelPinDeCuenta>()
+  for (const { renglon, discount } of aMano) {
+    const puedeSerSugerido = renglon.descuentoSugerido === true || input.descuentoDeRenglonConPin !== true
+    if (puedeSerSugerido && sugeridos.some(s => s.suggestedProductId === renglon.productId && s.linkedDiscountId === discount.id)) continue
+    const token = typeof renglon.autorizacionDelDescuento === 'string' ? renglon.autorizacionDelDescuento.trim() : ''
+    const llave = `${discount.id}:${token}`
+    if (token && !reclamos.has(llave)) {
+      const venta = { venta: input.ventaDelDescuento ?? null, cuadra: elValorDe(discount), soloAtada: true as const }
+      reclamos.set(llave, await reclamarPinDeCuentaEnTx(tx, venueId, token, discount.id, ventaId, undefined, venta))
+    }
+    const pin = reclamos.get(llave)
+    if (pin?.reclamado) {
+      const aplico = pin.pidio ?? (await membresiaDeLaSesion(tx, venueId, input.performedBy))
+      juicio.firmas.set(discount.id, { aplico, autorizadoPor: pin.autorizadoPor })
+      continue
+    }
+    if (!enLaCola && input.descuentoDeRenglonConPin === true) throw descuentoDeRenglonSinCodigo(discount.name, pin)
+    juicio.sinPermiso.add(discount.id)
+  }
+  return juicio
+}
+
+/** D27: el 403 en línea; ANDROID muestra este texto tal cual (mismo código que el de la cuenta). Siempre dice la salida. */
+const descuentoDeRenglonSinCodigo = (nombre: string, pin: ReclamoDelPinDeCuenta | undefined) => {
+  const razon =
+    !pin || pin.reclamado
+      ? 'necesita la autorización de un gerente'
+      : pin.gerenteNoActivo
+        ? 'lo autorizó un gerente que ya no está activo'
+        : pin.noCuadra
+          ? 'cambió o es de otro carrito, y el PIN del gerente no lo cubre'
+          : pin.yaUsado
+            ? 'se autorizó con un PIN que ya se usó en otra venta (también si se canceló)'
+            : 'necesita otra vez la autorización de un gerente'
+  return new ForbiddenError(
+    `El descuento «${nombre}» ${razon}. Quita el producto que lo lleva y vuelve a agregarlo sin descuento, o con él para pedir el PIN.`,
+    DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
+  )
+}
+
+/** D27: el rastro del descuento de un producto que entró sin permiso ni código (de la cola, o de una caja sin actualizar). */
+export async function anotarRenglonSinPermisoEnTx(
+  tx: Prisma.TransactionClient,
+  p: {
+    venueId: string
+    entity: 'Order' | 'AreaTicket'
+    entityId: string
+    staffId: string | null
+    aplicadoPor: string | null
+    discount: { id: string; [key: string]: any }
+    pesos: number
+    enLaCola: boolean
+    externalId?: string | null
+  },
+): Promise<void> {
+  await writeLegacyActivityAuditTx(tx, {
+    staffId: p.staffId,
+    venueId: p.venueId,
+    action: p.enLaCola ? 'DESCUENTO_SIN_PERMISO_SIN_RED' : 'DESCUENTO_SIN_PERMISO',
+    entity: p.entity,
+    entityId: p.entityId,
+    data: {
+      ...(p.entity === 'Order' ? { orderId: p.entityId } : {}),
+      discountId: p.discount.id,
+      nombre: p.discount.name,
+      amount: p.pesos,
+      aplicadoPor: p.aplicadoPor,
+      autorizadoPor: null,
+      externalId: p.externalId ?? null,
+    },
+  })
 }
 
 const descuentoQueCambioDeAlcance = (nombre: string) =>
@@ -3374,17 +3518,7 @@ export async function crearVentaDeMostradorEnTx(
       combos: promocionesUnicas.length > 0,
       // 🔴 D21: por id, el importe lo calcula el SERVIDOR con el valor del catálogo de HOY, así que el de la llave debe ser ése; el
       // importe libre es el de la caja y el PIN lo acota (`cubreElImporte`).
-      // El valor de la llave, como lo arma la caja (`valorDelPinDeCuenta`): % en diezmilésimas hacia arriba, monto en centavos half-up.
-      cuadra: orderDiscount
-        ? v => {
-            const valor = new Prisma.Decimal(orderDiscount.value.toString())
-            if (orderDiscount.type === 'PERCENTAGE')
-              return v.tipo === 'p' && valor.mul(10000).toDecimalPlaces(0, Prisma.Decimal.ROUND_CEIL).eq(v.n)
-            if (orderDiscount.type === 'FIXED_AMOUNT')
-              return v.tipo === 'm' && valor.mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).eq(v.n)
-            return false
-          }
-        : v => cubreElImporte(v, input.discount ?? 0, input.subtotalDeLaCaja),
+      cuadra: orderDiscount ? elValorDe(orderDiscount) : v => cubreElImporte(v, input.discount ?? 0, input.subtotalDeLaCaja),
       etiquetaQueCambioDeAlcance:
         !enLaCola && etiquetaDelJuicio === 'manual' && input.descuentoDeCatalogoId && etiquetaDeCuenta && etiquetaDeCuenta.scope !== 'ORDER'
           ? (etiquetaDeCuenta.name ?? 'del catálogo')
@@ -3393,6 +3527,10 @@ export async function crearVentaDeMostradorEnTx(
     !!simulacro,
   )
   if (quienCobro) autoridadDeLaCuenta.aplico = quienCobro // también en la bitácora
+  // D27: los descuentos puestos a mano en un producto. La cotización del combo no comprueba ni gasta códigos (como arriba).
+  const juicioDeRenglones: JuicioDeRenglones = simulacro
+    ? { firmas: new Map(), sinPermiso: new Set() }
+    : await juzgarDescuentosDeRenglonEnTx(tx, venueId, input, createdOrder.id, enLaCola, itemsNormales, discounts)
   const aplicoLaCuenta = autoridadDeLaCuenta.aplico ?? appliedByStaffVenue?.id ?? null
   // D12: el renglón ajustado lleva el ajuste Y, si tiene, su descuento de catálogo; la fila del catálogo sólo explica lo suyo.
   const ajusteDelRenglon = new Map(ajustesDePrecio.map(a => [a.itemId, a.pesos]))
@@ -3401,19 +3539,36 @@ export async function crearVentaDeMostradorEnTx(
   for (const item of discountedItems) {
     const discount = borradosPorRenglon.get(item.id) ?? discounts.find(d => d.id === item.appliedDiscountId)
     if (!discount) continue
+    const firma = juicioDeRenglones.firmas.get(discount.id)
     const fila = conAprobador(
-      buildItemDiscountRow({
-        orderId: createdOrder.id,
-        itemId: item.id,
-        discount,
-        discountAmountPesos: Number(item.discountAmount) - (ajusteDelRenglon.get(item.id) ?? 0),
-        appliedById: appliedByStaffVenue?.id || null,
-      }),
+      {
+        ...buildItemDiscountRow({
+          orderId: createdOrder.id,
+          itemId: item.id,
+          discount,
+          discountAmountPesos: Number(item.discountAmount) - (ajusteDelRenglon.get(item.id) ?? 0),
+          appliedById: firma?.aplico || appliedByStaffVenue?.id || null,
+        }),
+        ...(firma ? { authorizedById: firma.autorizadoPor } : {}),
+      },
       pideAprobacionDeGerente(discount),
     )
     await tx.orderDiscount.create({ data: { ...fila, ...motivosPorRenglon.get(item.id) } })
     // Con su id: la fila de uno borrado va sin liga, y el rastro tomaba el de la etiqueta de la cuenta (Codex r1 #4).
     await anotarSiEntroSinAprobacion({ ...fila, discountId: discount.id }, pideAprobacionDeGerente(discount))
+    if (juicioDeRenglones.sinPermiso.has(discount.id)) {
+      await anotarRenglonSinPermisoEnTx(tx, {
+        venueId,
+        entity: 'Order',
+        entityId: createdOrder.id,
+        staffId: input.performedBy ?? null,
+        aplicadoPor: fila.appliedById ?? null,
+        discount,
+        pesos: Number(fila.amount),
+        enLaCola,
+        externalId: input.externalId,
+      })
+    }
   }
   // hz:2eb4740a:D1: la venta de la cola entró con un descuento que el dueño ya había quitado: que lo pueda ver. A nombre de la SESIÓN,
   // no del vendedor elegido (Codex r1 #4). El de la cuenta no va aquí: lo dice su propio registro (`anotarDescuentoDeCuentaEnTx`).
@@ -5676,9 +5831,10 @@ export async function removeOrderDiscountInTransaction(
  * premio de referidos y su cupón dado sin código (`descuentoDeOtraClientaWhere`, leído con el catálogo de hoy, como decidiría la caja
  * ahora) y sus canjes de puntos y de sellos (vuelven a ella). Lo de una acompañante se queda: sigue en la cuenta (Codex D1 r3 #2 y #3).
  * Cada fila sale por `removeOrderDiscountInTransaction` (devuelve su uso marcado, sus puntos o su premio y su impuesto, y recalcula). Lo
- * demás se queda, también lo que entró con su código. Con un pago recibido la cuenta ya no cambia sus descuentos (D1 «como Square»): si
- * lleva algo de la que sale, el cambio se rechaza. Una venta cerrada o cobrada es historia: no se toca (su cambio de dueña ya lo decide
- * `asegurarCambioDeClienteBajoCandado`). Se llama bajo el candado de la cuenta; un rechazo deshace también el cambio de titular.
+ * demás se queda, también lo que entró con su código, salvo el de un grupo que no es el de quien llega (hz:2d85d6fc:D22). Con un pago
+ * recibido la cuenta ya no cambia sus descuentos (D1 «como Square»): si lleva algo de la que sale, el cambio se rechaza. Una venta cerrada
+ * o cobrada es historia: no se toca (su cambio de dueña ya lo decide `asegurarCambioDeClienteBajoCandado`). Se llama bajo el candado de la
+ * cuenta; un rechazo deshace también el cambio de titular.
  * Devuelve lo quitado para el aviso y la bitácora, después del commit.
  */
 export async function quitarDescuentosDeOtraClientaEnTx(
@@ -5715,7 +5871,7 @@ async function descuentosDeOtraClientaPorQuitar(
   clienteAnterior: string | null,
   clienteNuevo: string | null,
 ): Promise<Array<{ id: string; discountId: string | null; name: string }>> {
-  if (!clienteAnterior || clienteAnterior === clienteNuevo) return []
+  if (clienteAnterior === clienteNuevo) return []
   const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true, paymentStatus: true } })
   if (!order || ['COMPLETED', 'CANCELLED', 'DELETED'].includes(order.status) || ['PAID', 'REFUNDED'].includes(order.paymentStatus))
     return []
@@ -5723,20 +5879,25 @@ async function descuentosDeOtraClientaPorQuitar(
   // titular de la cuenta, `applyOrderDiscountInTransaction`), así que las acompañantes no cuentan (Codex r5 #2 y r6 #1). Una promoción con
   // código que no está asignada a nadie (la de grupo de la tienda) no es de la clienta y se queda (Codex r5 #1). Lo que queda fuera
   // (asignación borrada con la cuenta abierta, promoción de grupo también asignada a la que sale) está en huecos extremadamente raros.
+  const grupoNuevo = await grupoDelCliente(tx, venueId, clienteNuevo)
+  const deLaQueSale = (customerId: string): Prisma.OrderDiscountWhereInput[] => [
+    {
+      couponCodeId: null,
+      loyaltyTransactionId: null,
+      isManual: false,
+      discount: { AND: [descuentoDeOtraClientaWhere(venueId, clienteNuevo), { customerDiscounts: { some: { customerId } } }] },
+    },
+    { loyaltyTransaction: { is: { customerId } } },
+  ]
   const [directas, sellos] = await Promise.all([
     tx.orderDiscount.findMany({
       where: {
         orderId,
         OR: [
-          {
-            couponCodeId: null,
-            loyaltyTransactionId: null,
-            isManual: false,
-            discount: {
-              AND: [descuentoDeOtraClientaWhere(venueId, clienteNuevo), { customerDiscounts: { some: { customerId: clienteAnterior } } }],
-            },
-          },
-          { loyaltyTransaction: { is: { customerId: clienteAnterior } } },
+          ...(clienteAnterior === null ? [] : deLaQueSale(clienteAnterior)),
+          // hz:2d85d6fc:D22: y el código de un grupo que no es el de quien llega (con `null`, el de cualquiera). También si no había cliente:
+          // una cuenta separada nace sin él y con su parte del cupón.
+          { couponCodeId: { not: null }, discount: { scope: 'CUSTOMER_GROUP', customerGroupId: { not: grupoNuevo } } },
         ],
       },
       select: { id: true },
@@ -10046,7 +10207,8 @@ export interface PayGiftCardOnNewOrderInput
  */
 function huellaDeVentaConSaldo(venta: CreateOrderInput, giftCardId: string, monto: Prisma.Decimal, propina: Prisma.Decimal): string {
   return operationHash({
-    items: venta.items,
+    // D27: el código del gerente no es parte de la venta (el de la cuenta tampoco entra): con otro código sigue siendo la misma.
+    items: venta.items.map(i => ({ ...i, autorizacionDelDescuento: undefined })),
     orderType: venta.orderType ?? null,
     customerId: venta.customerId ?? null,
     customerName: venta.customerName ?? null,

@@ -312,6 +312,39 @@ describe('pay-new-order · Postgres real', () => {
     expect((await prisma.order.findUniqueOrThrow({ where: { id: r.orderId } })).total.toFixed(2)).toBe('800.00')
   })
 
+  it('🔴 D27: quien no puede aplicar descuentos necesita el código del gerente para el de un producto; sin él no nace la cuenta ni baja el saldo', async () => {
+    const s = await tarjeta(1000)
+    const llave = llaveNueva('d27')
+    const caja = { descuentoDeRenglonConPin: true, ventaDelDescuento: 'carrito-d27', descuentoConPermisoPropio: false }
+    await expect(payGiftCardOnNewOrder(venueId, venta(llave, s.codigo, caja))).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION',
+    })
+    expect([await cuentasDe(llave), await saldoDe(s.id)]).toEqual([0, '1000.00'])
+
+    const gerente = await prisma.staffVenue.findFirstOrThrow({ where: { venueId, staffId: staffC } })
+    const token = `c${SUF.replace(/\W/g, '')}d27`
+    await prisma.permissionOverride.create({
+      data: {
+        venueId,
+        token,
+        permission: 'discounts:apply',
+        authorizedById: gerente.id,
+        requestedById: gerente.id,
+        operationKey: `descuento-venta:${descuentoId}:carrito-d27:m10000`,
+        expiresAt: new Date(Date.now() + 86_400_000),
+      },
+    })
+    const conCodigo = venta(llaveNueva('d27-ok'), s.codigo, caja)
+    const r = await payGiftCardOnNewOrder(venueId, {
+      ...conCodigo,
+      items: conCodigo.items.map(i => ({ ...i, autorizacionDelDescuento: token })),
+    })
+    const filas = await prisma.orderDiscount.findMany({ where: { orderId: r.orderId } })
+    expect(filas.map(f => [f.discountId, f.authorizedById])).toEqual([[descuentoId, gerente.id]])
+    expect(await saldoDe(s.id)).toBe('500.00')
+  })
+
   it('con amount = total ⇒ PAID, con el vale de inventario de la venta y la comanda armada (como en pay-gift-card)', async () => {
     // La comanda sólo lleva artículos del catálogo (un importe libre no se cocina): una playera de $900 y una pantalla de cocina.
     const categoryId = (await prisma.menuCategory.create({ data: { venueId, name: 'Ropa', slug: `ropa-${SUF}` } })).id
