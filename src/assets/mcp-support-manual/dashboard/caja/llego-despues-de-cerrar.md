@@ -38,6 +38,7 @@ keywords:
 
 ## Problemas frecuentes
 
+- También sale al abrir el detalle de un turno ya cerrado. Si un renglón no dice el aparato, es que no se sabe desde cuál se hizo.
 - Si el corte no cuadra y luego llegó efectivo cobrado sin internet, el *Resultado* firmado no se corrige solo: revisa la línea «Con lo que llegó después: …», que dice cómo quedaría con ese dinero.
 - El aviso de la campana les llega al dueño, al administrador y a quien cerró esa caja. Si al abrirlo sale «Acceso denegado», tu puesto no tiene permiso para ver cortes de caja: pídeselo al dueño o al administrador.
 - Si sale «No se pudo cargar el corte del aviso.», toca *Reintentar*.
