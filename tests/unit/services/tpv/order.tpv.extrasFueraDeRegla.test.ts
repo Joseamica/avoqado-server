@@ -1,9 +1,9 @@
 /**
  * hz:5fad4f26:D13: `POST /tpv/.../orders/with-items` revisa los límites de cada grupo de extras del producto. La TPV crea la orden
  * ANTES de cobrar, así que un 400 no deja dinero cobrado. Caso: la CAJERA arma «Verde ×2», el DUEÑO baja el máximo de «Salsas» a 1.
- * Sólo se rechaza desde la primera TPV que ENTIENDA `EXTRAS_FUERA_DE_REGLA` (todavía no existe: founder, 2-dic, «A»). Las TPV de
- * hoy (2.14.0 a 2.22.5) enseñaban el genérico «No se pudo crear la orden. Verifica descuentos…»: su venta se crea y queda marcada
- * en la bitácora, como la del POS.
+ * Sólo se rechaza desde la primera TPV que ENTIENDE `EXTRAS_FUERA_DE_REGLA`, la 2.23.0 (140; founder, 2-dic, «A»; hz:a66e7173:D18).
+ * Las anteriores (2.14.0 a 2.22.6) enseñaban el genérico «No se pudo crear la orden. Verifica descuentos…»: su venta se crea y queda
+ * marcada en la bitácora, como la del POS.
  */
 import { prismaMock } from '../../../__helpers__/setup'
 
@@ -106,13 +106,21 @@ it('TPV anterior a la 2.14.0 (Codex r2 #1): no se rechaza; la venta se crea y qu
 
 it.each([
   ['2.14.0', 123],
-  ['2.22.5, la más nueva', 138],
-])('TPV de hoy (%s): no entiende el rechazo, así que la venta se crea y queda marcada (founder, 2-dic, «A»)', async (_, version) => {
+  ['2.22.5', 138],
+  ['2.22.6, la última que no recibe el rechazo', 139],
+])('TPV anterior a la 2.23.0 (%s): no entiende el rechazo, así que la venta se crea y queda marcada (founder, 2-dic, «A»)', async (_, version) => {
   prismaMock.order.create.mockResolvedValue({ id: 'o1' } as any)
   const error = await createOrderWithItems('v1', venta(['verde', 'roja'], { appVersionCode: version })).catch(e => e)
   expect(error?.code).not.toBe('EXTRAS_FUERA_DE_REGLA')
   expect(prismaMock.order.create).toHaveBeenCalledTimes(1)
   expect(marcas()).toEqual([expect.objectContaining({ data: expect.objectContaining({ appVersionCode: version }) })])
+})
+
+// El número va escrito, no la constante: si alguien la mueve, esta prueba lo dice.
+it('hz:a66e7173:D18: la TPV 2.23.0 (140) sí lo entiende ⇒ 400 EXTRAS_FUERA_DE_REGLA y no crea la orden', async () => {
+  const error = await createOrderWithItems('v1', venta(['verde', 'roja', 'maiz'], { appVersionCode: 140 })).catch(e => e)
+  expect(error).toMatchObject({ statusCode: 400, code: 'EXTRAS_FUERA_DE_REGLA' })
+  expect(prismaMock.order.create).not.toHaveBeenCalled()
 })
 
 it('TPV sin versión: tampoco se rechaza', async () => {

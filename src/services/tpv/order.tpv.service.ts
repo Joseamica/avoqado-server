@@ -1546,7 +1546,7 @@ export async function createOrderWithItems(
 
   // hz:5fad4f26:D13: los límites de cada grupo de extras (máximo, obligatorio, tope por opción). La TPV crea la orden ANTES de cobrar
   // (`CheckoutViewModel.cobrarEnLinea`): un 400 aquí no deja dinero cobrado y el carrito se queda en la terminal. Su venta sin red entra
-  // por /mobile, donde nunca se rechaza. Sólo se rechaza a la TPV que ENTIENDE el código (todavía ninguna: founder, 2-dic, «A»); las
+  // por /mobile, donde nunca se rechaza. Sólo se rechaza a la TPV que ENTIENDE el código (desde la 2.23.0: founder, 2-dic, «A»); las
   // demás, o sin versión, registran la venta y la marcan en la bitácora, como la del POS.
   const faltasDeExtras = await faltasDeLosExtrasDeLaVenta(
     prisma,
