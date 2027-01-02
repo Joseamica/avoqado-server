@@ -17711,6 +17711,10 @@
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
       },
       {
+        "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
+        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
         "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
         "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
       },

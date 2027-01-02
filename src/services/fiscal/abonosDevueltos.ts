@@ -15,6 +15,45 @@ type Db = Pick<Prisma.TransactionClient, '$queryRaw'>
 
 const aCentavos = (d: unknown) => Math.round(Number(d ?? 0) * 100)
 
+/** Los cobros menos lo que se devolvió de cada uno; el que llega a $0 sale. */
+function menosLoDevuelto<P extends { id?: string; amount?: any }>(
+  cobros: P[],
+  devoluciones: Array<{ cobroId: string | null; devuelto: unknown }>,
+): P[] {
+  const quedan = cobros.map(p => ({ p, cents: aCentavos(p.amount) }))
+  for (const d of devoluciones) {
+    let falta = aCentavos(d.devuelto)
+    // Primero su propio cobro; lo que no quepa ahí, en los demás: el total nunca queda arriba de lo que de verdad pagó la venta.
+    for (const q of [...quedan].sort((x, y) => Number(y.p.id === d.cobroId) - Number(x.p.id === d.cobroId))) {
+      const quita = Math.min(falta, Math.max(0, q.cents))
+      q.cents -= quita
+      falta -= quita
+    }
+  }
+  return quedan.flatMap(({ p, cents }) =>
+    cents === aCentavos(p.amount) ? [p] : cents > 0 ? [{ ...p, amount: new Prisma.Decimal(cents).div(100) }] : [],
+  )
+}
+
+/**
+ * hz:57ef22f9:D13 — lo que QUEDÓ pagado de la venta tras sus devoluciones: dice la forma de pago de la factura que sale sólo por lo que el
+ * cliente se quedó. `cobros` ya viene sin los abonos que volvieron a deberse (`sinAbonosDevueltos`); aquí esa parte no se resta otra vez.
+ */
+export async function loQueQuedoPagado<P extends { id?: string; amount?: any }>(
+  db: Db,
+  venueId: string,
+  orderId: string,
+  cobros: P[],
+): Promise<P[]> {
+  const devoluciones = await db.$queryRaw<Array<{ cobroId: string | null; devuelto: unknown }>>`
+    SELECT "processorData"->>'originalPaymentId' AS "cobroId", SUM(ABS(amount) - COALESCE("reopenedAmount", 0)) AS devuelto
+    FROM "Payment"
+    WHERE "venueId" = ${venueId} AND "orderId" = ${orderId} AND type = 'REFUND' AND status = 'COMPLETED'
+    GROUP BY 1
+    ORDER BY 1 NULLS LAST`
+  return menosLoDevuelto(cobros, devoluciones)
+}
+
 /**
  * Las órdenes con sus cobros elegibles ya sin los abonos devueltos: cada uno se le quita al cobro que se devolvió, y si llega a $0 sale. La
  * orden que tuvo alguno trae en `abonosDevueltos` los ids de esos reembolsos.
@@ -35,21 +74,12 @@ export async function sinAbonosDevueltos<T extends { id: string; payments: Array
   return ordenes.map(o => {
     const suyos = abonos.filter(a => a.orderId === o.id)
     if (!suyos.length) return o
-    const quedan = o.payments.map(p => ({ p, cents: aCentavos(p.amount) }))
-    for (const a of suyos) {
-      let falta = aCentavos(a.reopenedAmount)
-      // Primero su propio cobro; lo que no quepa ahí, en los demás: el total nunca queda arriba de lo que de verdad pagó la venta.
-      for (const q of [...quedan].sort((x, y) => Number(y.p.id === a.cobroId) - Number(x.p.id === a.cobroId))) {
-        const quita = Math.min(falta, Math.max(0, q.cents))
-        q.cents -= quita
-        falta -= quita
-      }
-    }
     return {
       ...o,
       abonosDevueltos: suyos.map(a => a.id),
-      payments: quedan.flatMap(({ p, cents }) =>
-        cents === aCentavos(p.amount) ? [p] : cents > 0 ? [{ ...p, amount: new Prisma.Decimal(cents).div(100) }] : [],
+      payments: menosLoDevuelto(
+        o.payments,
+        suyos.map(a => ({ cobroId: a.cobroId, devuelto: a.reopenedAmount })),
       ),
     }
   })

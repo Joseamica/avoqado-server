@@ -21,6 +21,8 @@ keywords:
   - el cliente no recibió su factura
   - cancelaron un pedido de rappi que ya facturé
   - se canceló un pedido con factura
+  - pagó una parte en efectivo y la factura dice tarjeta
+  - la factura trae otra forma de pago
 ---
 
 ## Antes de empezar
@@ -40,4 +42,5 @@ Bajar una factura sólo pide ver facturas; reenviarla, permiso para facturar; ca
 - Después de «Cancelación solicitada.» la factura puede seguir vigente mientras el SAT responde; en el menú sale *Consultar estado*, que sólo pregunta.
 - Si sale «No quedó cancelada», la factura sigue vigente; debajo sale la razón del SAT, si la dio.
 - Si el importe de una factura de venta está mal, el menú trae *Corregir importe (sustituir)*: su ventana explica lo que va a pasar antes de confirmar.
+- Una venta pagada de dos formas sale con la forma con que se pagó la mayor parte, porque el SAT pide una sola. Mitad y mitad, sale con la de la tarjeta si se cobró en tu terminal de Avoqado. Si ya devolviste un producto y la factura sale sólo por lo que quedó, cuenta lo que quedó pagado. Si una factura de antes trae la otra, *Corregir importe (sustituir)* emite una nueva con la que va, por el mismo importe, y pide cancelar la anterior.
 - Si llega el aviso «Se canceló un pedido con factura», un pedido de Rappi, Uber Eats o DiDi que ya tenía factura se canceló y Avoqado no cancela la factura sola. El aviso dice cuál pedido y cuál factura. Si la factura está «Timbrada» y la venta no se hizo, cancélala con el motivo *03 - No se llevó a cabo la operación*; si el aviso dice que entró a la factura global, no canceles la global: pide al contador que lo revise.

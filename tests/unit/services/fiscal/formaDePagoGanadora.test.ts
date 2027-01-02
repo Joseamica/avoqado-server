@@ -45,3 +45,22 @@ describe('formaDeclarada · forma de pago comprobada (hz:9509ef76:D2)', () => {
     expect(formaGanadoraDeCobros([deRappi({ formaPagoComprobada: '28' })]).forma).toBe('28')
   })
 })
+
+describe('formaGanadoraDeCobros: el empate (hz:57ef22f9:D13)', () => {
+  const cobro = (method: 'CASH' | 'CREDIT_CARD' | 'OTHER', amount: number) => ({ method, amount })
+
+  it('mitad y mitad: la global sigue con la clave menor; quien elige una se queda con la suya', () => {
+    const mitades = [cobro('CASH', 50), cobro('CREDIT_CARD', 50)]
+    expect(formaGanadoraDeCobros(mitades).forma).toBe('01')
+    expect(formaGanadoraDeCobros(mitades, '04').forma).toBe('04')
+  })
+
+  it('elegir una no le gana a la mayor parte, ni revive una que no está', () => {
+    expect(formaGanadoraDeCobros([cobro('CASH', 51), cobro('CREDIT_CARD', 50)], '04').forma).toBe('01')
+    expect(formaGanadoraDeCobros([cobro('CASH', 50), cobro('CREDIT_CARD', 50)], '03').forma).toBe('01')
+  })
+
+  it('«por definir» nunca gana un empate por elegida: detendría una factura que sí tiene forma', () => {
+    expect(formaGanadoraDeCobros([cobro('OTHER', 50), cobro('CASH', 50)], '99').forma).toBe('01')
+  })
+})
