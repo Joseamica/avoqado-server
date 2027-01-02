@@ -61,7 +61,7 @@ async function persona(nombre: string) {
 let orgA: string, orgB: string
 let a1: string, a2: string, b1: string, b2: string
 let mixta: string // dueña en A, mesera en B
-let legacy: string // dueño por sucursal, con membresía MEMBER (cuentas viejas)
+let legacy: string // dueño de UNA sucursal: ficha OWNER, membresía MEMBER
 
 beforeAll(async () => {
   orgA = await org('OrgA')
@@ -115,8 +115,9 @@ describe('cambiar de sucursal — el rol es el de ESA organización', () => {
     expect(rolDelToken(await switchVenueForStaff(mixta, orgA, a2))).toBe(StaffRole.OWNER)
   })
 
-  it('cuenta vieja (dueño por sucursal, membresía MEMBER): sigue entrando como dueño a su organización', async () => {
-    expect(rolDelToken(await switchVenueForStaff(legacy, orgA, a2))).toBe(StaffRole.OWNER)
+  it('dueño de UNA sucursal (ficha OWNER, membresía MEMBER): entra como dueño a la suya y a las demás no (hz:0817eb11:D2)', async () => {
+    expect(rolDelToken(await switchVenueForStaff(legacy, orgA, a1))).toBe(StaffRole.OWNER)
+    await expect(switchVenueForStaff(legacy, orgA, a2)).rejects.toThrow()
   })
 })
 
@@ -130,8 +131,8 @@ describe('userHasVenueAccess — la misma regla', () => {
     expect(await userHasVenueAccess(mixta, a2)).toBe(true)
   })
 
-  it('cuenta vieja: acceso a toda su organización (regresión)', async () => {
-    expect(await userHasVenueAccess(legacy, a2)).toBe(true)
+  it('dueño de UNA sucursal: acceso sólo a la suya (hz:0817eb11:D2)', async () => {
+    expect([await userHasVenueAccess(legacy, a1), await userHasVenueAccess(legacy, a2)]).toEqual([true, false])
   })
 })
 

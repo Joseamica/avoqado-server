@@ -283,6 +283,7 @@ describe('la barrera del traslado: ni mezcla IVA mixto con contabilidad ni dupli
           organization: { id: destino.organizationId, name: llegada },
         }),
         staffMembersUpdated: 2,
+        targetHasOwner: false, // sólo llegaron una gerente y un mesero: avisa que el negocio de destino no tiene dueña (hz:0817eb11:D2)
       },
     })
     expect(

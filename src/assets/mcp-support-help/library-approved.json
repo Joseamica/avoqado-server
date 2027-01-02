@@ -1976,7 +1976,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/sucursal/agregar-otra-sucursal": {
-      "sha256": "68ef386e46590566bee55c510beca73c38e03d9428f885568bc137a888fa1d4d",
+      "sha256": "951b283a6d4f0438d7f80724ce43b5657cff5faa47590cb38b9d86bd16a3a6bb",
       "requiredPermissions": []
     },
     "dashboard/sucursal/poner-logo-en-el-ticket": {

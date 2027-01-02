@@ -17,7 +17,9 @@ async function pasa(sesion: Record<string, unknown> = {}) {
   return next.mock.calls.length === 1 && next.mock.calls[0].length === 0
 }
 
-const membresia = (role: string) => prismaMock.staffOrganization.findUnique.mockResolvedValue({ role, isActive: true } as any)
+const membresia = (role: string) =>
+  prismaMock.staffOrganization.findFirst.mockImplementation((async ({ where }: any) =>
+    where.role === role && (!where.staff?.active || personaActiva) ? { id: 'so' } : null) as any)
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -36,7 +38,7 @@ beforeEach(() => {
   prismaMock.staffVenue.findFirst.mockImplementation((async ({ where }: any) => buscar(where)) as any)
   prismaMock.staffVenue.findUnique.mockImplementation((async ({ where }: any) => buscar(where.staffId_venueId)) as any)
   prismaMock.staff.findUnique.mockImplementation((async () => ({ active: personaActiva })) as any)
-  prismaMock.staffOrganization.findUnique.mockResolvedValue(null as any)
+  prismaMock.staffOrganization.findFirst.mockResolvedValue(null as any)
   prismaMock.venue.findFirst.mockImplementation((async ({ where }: any) =>
     where.status && !where.status.in.includes(estadoDeLaSucursal) ? null : { organizationId: 'org' }) as any)
 })
@@ -46,10 +48,10 @@ it('🔴 el dueño de la organización sin ficha en la sucursal pasa', async () 
   expect(await pasa()).toBe(true)
 })
 
-it('🔴 cuenta vieja: dueño de OTRA sucursal de la organización, con membresía MEMBER, pasa', async () => {
+it('🔴 dueño de OTRA sucursal del mismo negocio, sin ser su dueño: NO pasa (hz:0817eb11:D2)', async () => {
   membresia('MEMBER')
   fichas = [{ venueId: 'otra', role: 'OWNER', active: true }]
-  expect(await pasa()).toBe(true)
+  expect(await pasa()).toBe(false)
 })
 
 it('quien tiene ficha activa en la sucursal pasa', async () => {

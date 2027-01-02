@@ -31,6 +31,7 @@ jest.mock('@/config/logger', () => ({
 jest.mock('../../../../src/services/staffOrganization.service', () => ({
   getPrimaryOrganizationId: jest.fn().mockResolvedValue('org-1'),
   hasOrganizationAccess: jest.fn().mockResolvedValue(true),
+  esDuenoDeLaOrganizacion: jest.fn().mockResolvedValue(false),
 }))
 jest.mock('../../../../src/services/email.service', () => ({
   default: { sendPasswordResetEmail: jest.fn().mockResolvedValue(true), sendEmailVerification: jest.fn().mockResolvedValue(true) },
