@@ -185,8 +185,9 @@ export async function createSupplierInTx(tx: Prisma.TransactionClient, venueId: 
     throw new BadRequestError(`Ya existe un proveedor llamado "${name}".`, 'SUPPLIER_NAME_ALREADY_EXISTS')
   }
   // hz:ca90a0aa:D3: el nombre es único contando a los borrados, y un borrado no sale en ninguna lista: regresa el MISMO, como un
-  // producto borrado (founder, 29-sep: docs/decisiones-de-producto/precedentes.md del workspace). Sólo con lo que se escribió ahora:
-  // lo que se dejó vacío queda vacío, para que no vuelva en silencio un correo viejo ni se le enseñe a quien no puede ver la ficha.
+  // producto borrado (founder, 29-sep: docs/decisiones-de-producto/precedentes.md del workspace). Su ficha queda sólo con lo que se
+  // escribió ahora: lo vacío queda vacío, para que no vuelva en silencio un correo viejo ni se le enseñe a quien no puede verla. Sus
+  // precios por insumo y sus códigos no se tocan: siguen siendo suyos, igual que al reactivar a uno desactivado.
   const borrado = igual ?? (await conEseNombre({ not: null }))
   if (borrado) {
     return tx.supplier.update({
