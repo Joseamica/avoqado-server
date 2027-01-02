@@ -46,8 +46,10 @@ export function faltasDeLosExtras(grupos: readonly GrupoDelProducto[], elegidos:
     if (!g.active) continue
     const delGrupo = elegidos.filter(e => e.groupId === g.id)
     const cuenta = delGrupo.length
-    if (g.maxSelections != null && cuenta > g.maxSelections) {
-      faltas.push(`«${g.name}» permite elegir máximo ${veces(g.maxSelections)} y la venta trae ${cuenta}`)
+    // «Elige una» siempre deja elegir una, aunque el menú importado traiga máximo 0 (así la ofrecen todas las cajas).
+    const maximo = g.maxSelections != null && !g.allowMultiple ? Math.max(1, g.maxSelections) : g.maxSelections
+    if (maximo != null && cuenta > maximo) {
+      faltas.push(`«${g.name}» permite elegir máximo ${veces(maximo)} y la venta trae ${cuenta}`)
     }
     if (g.required && g.minSelections > 0 && cuenta < g.minSelections) {
       faltas.push(

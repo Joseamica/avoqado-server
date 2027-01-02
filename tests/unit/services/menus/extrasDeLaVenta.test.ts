@@ -66,6 +66,13 @@ describe('faltasDeLosExtras (D13)', () => {
     expect(faltasDeLosExtras([grupo()], [extra('a'), extra('b'), extra('c'), extra('d')])).toEqual([])
   })
 
+  // hz:a66e7173:D18: la TPV deja elegir una en «elige una» aunque el menú importado traiga máximo 0: rechazarla dejaba el producto sin vender.
+  it('«elige una» con máximo 0 (menú importado): una pasa y dos no', () => {
+    const g = grupo({ allowMultiple: false, maxSelections: 0, required: true, minSelections: 1 })
+    expect(faltasDeLosExtras([g], [extra('verde')])).toEqual([])
+    expect(faltasDeLosExtras([g], [extra('verde'), extra('roja')])[0]).toContain('máximo 1')
+  })
+
   it('un opcional con mínimo no se exige (el POS de ANDROID sólo pide el mínimo si el grupo es obligatorio)', () => {
     expect(faltasDeLosExtras([grupo({ required: false, minSelections: 2 })], [])).toEqual([])
   })
