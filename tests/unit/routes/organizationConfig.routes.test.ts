@@ -55,6 +55,7 @@ jest.mock('@/services/organization-dashboard/organizationDashboard.service', () 
 }))
 
 import organizationConfigRouter from '@/routes/dashboard/organizationConfig.routes'
+import { esSuperadminReal } from '@/services/access/rolVigente'
 import * as goalResolutionService from '@/services/dashboard/commission/goal-resolution.service'
 
 // ─── App setup ──────────────────────────────────────────────────────────────────
@@ -121,8 +122,10 @@ describe('Organization Config Routes', () => {
 
   describe('Auth / Permissions', () => {
     it('should return 403 for non-OWNER users (e.g. CASHIER)', async () => {
-      // CASHIER is not SUPERADMIN, and has no OWNER StaffVenue in the org
+      // CASHIER is not SUPERADMIN, and has no OWNER StaffOrganization in the org
       prismaMock.staffVenue.findFirst.mockResolvedValue(null)
+      prismaMock.staffOrganization.findFirst.mockResolvedValue(null)
+      ;(esSuperadminReal as jest.Mock).mockResolvedValueOnce(false)
 
       const res = await request(server)
         .get(`/dashboard/organizations/${ORG_ID}/org-goals`)
@@ -130,7 +133,7 @@ describe('Organization Config Routes', () => {
 
       expect(res.status).toBe(403)
       expect(res.body.success).toBe(false)
-      expect(res.body.message).toContain('Owner access required')
+      expect(res.body.message).toBe('Sólo el Propietario del negocio puede ver esta información.')
     })
 
     it('should allow OWNER access', async () => {

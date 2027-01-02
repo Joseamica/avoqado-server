@@ -564,7 +564,6 @@ export async function switchVenueForStaff(
 
   // Check roles
   const isSuperAdmin = staff.venues.some(sv => sv.role === StaffRole.SUPERADMIN)
-  const isOwner = staff.venues.some(sv => sv.role === StaffRole.OWNER)
 
   // First check if venue exists
   const targetVenue = await prisma.venue.findUnique({
@@ -587,7 +586,7 @@ export async function switchVenueForStaff(
   }
   // Si es DUEÑO de la organización DESTINO, entra a cualquier sucursal de ella como OWNER.
   // 🔴 De ESA organización: ser dueño en otra no convierte a un mesero en dueño aquí.
-  else if (isOwner && (await esDuenoDeLaOrganizacion(staffId, targetVenue.organizationId))) {
+  else if (await esDuenoDeLaOrganizacion(staffId, targetVenue.organizationId)) {
     roleInNewVenue = StaffRole.OWNER
   }
   // Para otros usuarios, verificar acceso normal al venue

@@ -497,11 +497,10 @@ function diaReportado({ timezone }: SucursalDelPanel, now: Date): string {
 }
 
 /** La baja y las preferencias van con su primera sucursal; la baja vale para todas. */
-function ligasDe({ staffId, sucursales, esDuenoDeTodas }: Destinatario) {
+function ligasDe({ staffId, sucursales, esDuenoDeTodas, esSuNegocio }: Destinatario) {
   const [{ id: venueId, slug, organizationId }] = sucursales
-  const deUnNegocio = sucursales.every(s => s.organizationId === organizationId)
   // Los paneles de varios negocios sólo abren a su dueño; a los demás, «/» los lleva a su sucursal.
-  const deVarias = !esDuenoDeTodas ? '/' : deUnNegocio ? `/organizations/${organizationId}` : '/my-businesses'
+  const deVarias = !esDuenoDeTodas ? '/' : esSuNegocio ? `/organizations/${organizationId}` : '/my-businesses'
   const panel = sucursales.length === 1 ? `/venues/${slug}` : deVarias
   const token = signUnsubscribeToken({ staffId, venueId, category: 'SALES' })
   return {

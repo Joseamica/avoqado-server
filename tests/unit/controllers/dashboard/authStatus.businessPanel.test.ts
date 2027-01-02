@@ -108,15 +108,33 @@ describe('qué organizaciones abre el login', () => {
     expect(organizacionesQueAbrio()).toEqual(['org-1'])
   })
 
-  it('como siempre: dueña sólo por ficha y sin membresía activa conserva la organización de su PRIMERA ficha OWNER', async () => {
-    const r = await sesionDe([ficha('OWNER'), ficha('OWNER', sucursal('b1', 'org-2'))], [])
-    expect(organizacionesQueAbrio()).toEqual(['org-1'])
-    expect(r.user.venues.map((v: any) => v.id)).toEqual(['v1', 'b1', 'v2'])
+  it.each([
+    ['sin membresía activa', []],
+    ['miembro de los dos negocios', [membresia('org-1', 'MEMBER'), membresia('org-2', 'MEMBER')]],
+  ])('dueña sólo por ficha, %s: nada más las sucursales donde tiene su ficha (hz:0817eb11:D2)', async (_n, organizaciones) => {
+    const r = await sesionDe([ficha('OWNER'), ficha('OWNER', sucursal('b1', 'org-2'))], organizaciones)
+    expect(db.venue.findMany).not.toHaveBeenCalled()
+    expect(r.user.venues.map((v: any) => v.id)).toEqual(['v1', 'b1'])
+    expect(r.allVenues.map((v: any) => v.id)).toEqual(['v1', 'b1'])
+    expect(r.user.role).toBe('OWNER')
   })
 
-  it('dueña por ficha de dos organizaciones con membresía activa: las dos, no sólo la primera', async () => {
-    await sesionDe([ficha('OWNER'), ficha('OWNER', sucursal('b1', 'org-2'))], [membresia('org-1', 'MEMBER'), membresia('org-2', 'MEMBER')])
-    expect(organizacionesQueAbrio()).toEqual(['org-1', 'org-2'])
+  it('🔴 su alta quedó a medias y SOPORTE ya le creó la sucursal, con ficha de administradora: entra, no la regresa al alta', async () => {
+    const aMedias = membresia('org-1', 'OWNER')
+    Object.assign(aMedias.organization, { onboardingCompletedAt: null })
+    const r = await sesionDe([ficha('ADMIN', Object.assign(sucursal('v1'), { onboardingCompletedAt: null }))], [aMedias])
+    expect([r.user.role, r.user.onboardingCompleted]).toEqual(['OWNER', true])
+  })
+
+  it('🔴 dueña del negocio con ficha de administradora: sale OWNER ahí y ve todas sus sucursales (hz:0817eb11:D2)', async () => {
+    const r = await sesionDe([ficha('ADMIN')], [membresia('org-1', 'OWNER')])
+    expect(r.user.venues.map((v: any) => [v.id, v.role])).toEqual([
+      ['v1', 'OWNER'],
+      ['v2', 'OWNER'],
+    ])
+    expect(r.user.venues[0].permissions).toEqual(DEFAULT_PERMISSIONS.OWNER)
+    expect(r.user.role).toBe('OWNER')
+    expect(r.user.businessPanel).toEqual(PANEL)
   })
 })
 
