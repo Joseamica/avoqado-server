@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.46
 sourceRepo: avoqado-android
-sourceRef: ddf459a2808875ffe444e4c14c47df6cf627ca9c
+sourceRef: 1d24ff3bccbce126ccdbd70f527ae4f58b50c9ee
 deviceTested: 2026-11-25
 keywords:
   - no sale el descuento
@@ -27,6 +27,8 @@ keywords:
   - 2x1
   - cupón en la mesa
   - cupón en mesas
+  - cupón con premio de sellos
+  - cupón y premio no se combinan
 ---
 
 ## Antes de empezar
@@ -47,6 +49,7 @@ En una cuenta de *Mesas* el cupón se pone en *Acciones* › *Descuentos* › *C
 
 - Si el descuento del cupón ya no sale en la lista de descuentos, es a propósito: un descuento que tiene un código de cupón sólo se da con su código, aquí en *Cupones*. En una cuenta de *Mesas* se teclea en *Acciones* › *Descuentos* › *Cupón* (en una versión anterior del POS ese botón no está).
 - Si el código no es válido, debajo sale por qué; revisa que esté bien escrito y vigente. «Fuera de horario. Este cupón vale …»: su descuento tiene días u horas, y sólo entra en ese horario. Si dice que no tienes permiso, tu usuario no puede canjear cupones.
+- «Un cupón y un premio de sellos no se combinan en la misma venta. Quita uno de los dos.»: el cliente elige cuál usa. Desde la versión 2.25.88 lo dice al ponerlos, y el segundo no entra; en una anterior lo dice hasta cobrar, y la venta no se registra.
 - En *Mesas*, si dice «Este cupón ya está en la cuenta.», ya entró (por ejemplo, se tocó dos veces): revísalo en «Aplicados».
 - «Mesa 5: No se pudo confirmar. Revisa la cuenta», en el plano de *Mesas*: saliste de la mesa antes de que se validara. Ábrela: si el cupón no está en «Aplicados», ponlo otra vez.
 - En *Mesas*, si dice «Esta cuenta se está cobrando: aplica el cupón antes de cobrar.», primero pon el cupón y después cobra.
@@ -58,7 +61,7 @@ En una cuenta de *Mesas* el cupón se pone en *Acciones* › *Descuentos* › *C
 - Si dice «Pídele a tu administrador el permiso para aplicar promociones.», tu usuario no tiene ese permiso.
 - Si dice «Esta función es parte del plan Pro…», el plan del negocio no incluye promociones.
 - Si no ves la pestaña *Promociones*, el negocio la tiene como panel a un lado, o la apagó.
-- Si una promoción dice «Empieza a las …», todavía no está en su horario.
+- Si una promoción dice «Empieza a las …», todavía no está en su horario. Si dice «Empezó a las … · Se activa al actualizar», ya llegó su hora y se prende sola en cuanto la caja actualice la lista (toca *Actualizar productos*); sin internet sigue apagada.
 
 ## Sin internet
 

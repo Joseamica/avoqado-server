@@ -162,7 +162,7 @@
       ]
     },
     "android/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "4d0feea9e7067ab24c01050f26c64eabd39d9b7cd045ed5b2f9738fcae150c63",
+      "sha256": "95ab0b682a3b1464932c355d95178356fe0d4b3f57cd60e2b233e98dea144fec",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -175,7 +175,7 @@
       ]
     },
     "android/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "a69080165f556580f3d17f385b5776ba9decd0711b048d2417d29195d4d2af72",
+      "sha256": "b2d83b694663d9333fef592d9d6ea4457038fafa208aa94d62cd928317a441c5",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -211,7 +211,7 @@
       ]
     },
     "android/cobro/corregir-la-propina": {
-      "sha256": "d17f44f96809876e396657622a454c4b965c447e957aceb2f1dd50469885d9ab",
+      "sha256": "3ab081e37a930cc2751441a2388d499b5240abc4ca21946b9af8fc6bd367bbfa",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -414,7 +414,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/premio-dice-agrega-producto": {
-      "sha256": "bacaff534b1f53f222d5980f7143821bb0f725993f579b62ce0f72def5d84388",
+      "sha256": "bf0a2c07730c7fe28f837e5babd0968528fb3ca2d4d20e4b6b688e8d2a975feb",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -564,7 +564,7 @@
       ]
     },
     "android/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "1691051e19252a2cb121362137734508eda10c0a4815f77b2b9ec4554f33f7f1",
+      "sha256": "8cfbba4cd24a2b314881c620d16095ca33168b322d04a85ec5b7acb116c739ad",
       "requiredPermissions": []
     },
     "android/ordenes/para-llevar-entrega-o-recoger": {
@@ -581,7 +581,7 @@
       "gateKind": "FEATURE"
     },
     "android/pedidos-en-linea/atender-pedidos-en-linea": {
-      "sha256": "21b566bb682889d5b0ab2143f60d483cad0bec5d6ff2b5ee03d63061783919ff",
+      "sha256": "987d4b853be74c907e1640b1c915f535435f0484dd748e176cfababde3d501aa",
       "requiredPermissions": [
         "orders:read"
       ]
@@ -620,7 +620,7 @@
       "requiredPermissions": []
     },
     "android/personal/checar-entrada-y-salida": {
-      "sha256": "fecfc860daf4f59156fd27a7d03a406633758d08cc5fa7aae23ee1ce8e229d15",
+      "sha256": "4112aa87a54bd612ad9f8c01112430b685ac8180d3a7463a12e8d2f10d3068f8",
       "requiredPermissions": []
     },
     "android/personal/iniciar-sesion": {
@@ -655,7 +655,7 @@
       ]
     },
     "android/reembolsos/reembolsar-venta": {
-      "sha256": "9c6f2071d59e9dc6960184dc98d49e7b7da191e06d788e321f31c544d715be2f",
+      "sha256": "a0548b9c3a4ebcf6c5e361790cb4fd2d3e3488ec56340935fd6a63dbd7854179",
       "requiredPermissions": [
         "payments:pos-section",
         "payments:refund"
@@ -2664,7 +2664,7 @@
       ]
     },
     "windows/cobro/cobrar-un-importe-suelto": {
-      "sha256": "1befb44d408e9dbaf8bf5abf659ad48ab790c912f7ab5a4d4c60184fdd1272f6",
+      "sha256": "850944366c53c6532dceec645ef93ca294ac61655060ed79198c92b4eccac40d",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -3123,7 +3123,7 @@
       "gateKind": "FEATURE"
     },
     "windows/recibos/enviar-recibo-por-whatsapp-o-correo": {
-      "sha256": "188bee50ff2d18dd418efeeacf72398b3e41bc3d7e5cd0ace8f7e2fc1dbdd46d",
+      "sha256": "31429a194564b0f0e9073b27af2eb2b1e1072eab176e288b453954441da824fb",
       "requiredPermissions": [
         "payments:read"
       ]

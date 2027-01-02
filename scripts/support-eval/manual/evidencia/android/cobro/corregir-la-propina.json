@@ -1,8 +1,8 @@
 {
   "pagina": "android/cobro/corregir-la-propina",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "47370de614b7b633f72a993cbb69b37137c57c1b",
-  "version": "etiqueta v2.25.87-157 (2.25.87, publicada)",
+  "sourceRef": "1d24ff3bccbce126ccdbd70f527ae4f58b50c9ee",
+  "version": "develop de ANDROID del 2-ene-2027 (1d24ff3bc): sale en la 2.25.88",
   "pasos": [
     {
       "paso": 1,
@@ -13,73 +13,73 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 685,
+      "linea": 691,
       "cita": "title = \"Emitir reembolso\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 864,
+      "linea": 870,
       "cita": "text = \"Este cobro fue con tarjeta\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 806,
+      "linea": 812,
       "cita": "label = \"Reembolsos por importe\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 2138,
+      "linea": 2154,
       "cita": "text = \"Incluir propina en el reembolso\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 1058,
+      "linea": 1067,
       "cita": "text = \"Motivo del reembolso\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 2062,
+      "linea": 2078,
       "cita": "text = \"Reembolsar con\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 122,
+      "linea": 126,
       "cita": "const val SALDO_A_FAVOR = \"Saldo a favor\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSubmitRules.kt",
-      "linea": 325,
+      "linea": 333,
       "cita": "\"Regresar a la tarjeta\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 1253,
+      "linea": 1262,
       "cita": "text = textoDelBotonDeReembolso(importeQueSale),"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSubmitRules.kt",
-      "linea": 363,
+      "linea": 371,
       "cita": "else -> \"Esto sólo lo registra: devuélvele el dinero por el mismo medio con que pagó.\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSubmitRules.kt",
-      "linea": 325,
+      "linea": 333,
       "cita": "\"Regresar a la tarjeta\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 886,
+      "linea": 892,
       "cita": "text = if (enviandoATerminal) \"Abriendo…\" else \"Abrir en la terminal\","
     },
     {
@@ -91,13 +91,13 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSubmitRules.kt",
-      "linea": 207,
+      "linea": 215,
       "cita": "if (abrioCon == pedido.amountCents) return \"Abierta en la terminal con $importe. $falta\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSubmitRules.kt",
-      "linea": 214,
+      "linea": 222,
       "cita": "return \"Ojo: la terminal no confirmó el importe. Si ahí ves este cobro, antes de confirmar enciende «Reembolso parcial»$pasos. Si no ves el \" +"
     },
     {
@@ -116,7 +116,7 @@
     {
       "permiso": "payments:refund",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 319
+      "linea": 323
     }
   ],
   "plan": [],
@@ -125,7 +125,7 @@
     {
       "ruta": "Un cobro hecho no cambia su propina",
       "archivo": "avoqado-server/src/services/dashboard/payment.dashboard.service.ts",
-      "linea": 801
+      "linea": 834
     },
     {
       "ruta": "Por importe, la propina va proporcional o no va",
@@ -135,7 +135,7 @@
     {
       "ruta": "POST …/terminals/:terminalId/refund-request: la caja manda el cobro, el motivo y el importe que se eligió",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/TerminalPaymentService.kt",
-      "linea": 1666
+      "linea": 1671
     },
     {
       "ruta": "El reembolso parcial sólo existe en la PAX",
@@ -145,7 +145,7 @@
     {
       "ruta": "Monto nace con todo lo que se puede reembolsar; el interruptor no lo borra",
       "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt",
-      "linea": 111
+      "linea": 113
     },
     {
       "ruta": "Sólo desde la terminal que cobró",
@@ -170,22 +170,22 @@
     {
       "ruta": "Con saldo a favor elegido no sale el aviso de la terminal",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
-      "linea": 319
+      "linea": 325
     },
     {
       "ruta": "Por importe no regresa existencias: sólo los artículos devueltos",
       "archivo": "avoqado-server/src/services/dashboard/refund.dashboard.service.ts",
-      "linea": 2119
+      "linea": 2150
     },
     {
       "ruta": "Reembolso sin confirmar: revisar Ventas",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 147
+      "linea": 151
     },
     {
       "ruta": "Saldo a favor sin confirmar: Confirmar estado",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 177
+      "linea": 181
     },
     {
       "ruta": "Pagado con tarjeta de regalo: el reembolso regresa solo a su saldo",
@@ -200,12 +200,12 @@
     {
       "ruta": "Problema: La caja sí manda el importe: «Abierta en la terminal con…»",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSubmitRules.kt",
-      "linea": 207
+      "linea": 215
     },
     {
       "ruta": "Problema: Terminal o caja anterior: «Ojo: la terminal no confirmó el importe»",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSubmitRules.kt",
-      "linea": 214
+      "linea": 222
     }
   ],
   "aparato": {

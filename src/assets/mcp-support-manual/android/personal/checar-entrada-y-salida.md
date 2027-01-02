@@ -6,7 +6,7 @@ category: personal
 task: checar-entrada-y-salida
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: 9330d889284a941dfc3d5fd00b002a27ee4ca77b
+sourceRef: 1d24ff3bccbce126ccdbd70f527ae4f58b50c9ee
 keywords:
   - checar entrada
   - checador

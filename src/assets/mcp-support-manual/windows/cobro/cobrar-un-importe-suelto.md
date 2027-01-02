@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 deviceTested: 2026-12-31
 sourceRepo: avoqado-android
-sourceRef: 4887832b7982dfc4c061d1d665758e05f52e45ae
+sourceRef: 1d24ff3bccbce126ccdbd70f527ae4f58b50c9ee
 keywords:
   - cobrar algo que no esta dado de alta
   - producto que no esta en el sistema
