@@ -179,6 +179,33 @@ describe('la orden de compra de la tablet (hz:99a60f18:D1)', () => {
     expect(inventario.currentStock.toString()).toBe('6')
   })
 
+  it('contrato viejo con un proveedor borrado: regresa el MISMO proveedor, la orden se crea y queda en la bitácora; dos a la vez no chocan (hz:ca90a0aa:D1)', async () => {
+    const n = await negocio()
+    const borrado = await prisma.supplier.update({
+      where: { id: n.supplierId },
+      data: { deletedAt: new Date(), deletedBy: n.staffId, active: false },
+    })
+    const vieja = () =>
+      createPurchaseOrder({
+        venueId: n.venueId,
+        staffId: n.staffId,
+        supplierName: ` ${borrado.name} `,
+        items: [{ id: n.refrescoId, quantity: 6, unitCostPesos: null, unit: null }],
+      })
+
+    const ordenes = await Promise.all([vieja(), vieja()])
+
+    for (const o of ordenes) expect(o).toMatchObject({ status: 'DRAFT', supplierName: borrado.name })
+    expect(await prisma.supplier.findMany({ where: { venueId: n.venueId } })).toEqual([
+      expect.objectContaining({ id: borrado.id, active: true, deletedAt: null, deletedBy: null, email: borrado.email }),
+    ])
+    await new Promise(r => setTimeout(r, 300)) // la bitácora se escribe sin esperarla
+    const rastro = await prisma.activityLog.findMany({ where: { venueId: n.venueId, entity: 'Supplier', entityId: borrado.id } })
+    expect(rastro).toEqual([
+      expect.objectContaining({ action: 'SUPPLIER_UPDATED', staffId: n.staffId, data: { name: borrado.name, restaurado: true } }),
+    ])
+  })
+
   it('contrato viejo sin unidad y un producto en kilos: 400 con la salida; ni orden ni proveedor nuevo', async () => {
     const n = await negocio()
 

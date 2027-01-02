@@ -12,7 +12,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.25.88
 sourceRepo: avoqado-android
-sourceRef: 2526d01edb9fa6939f6c91cbed80a907f3d6a835
+sourceRef: 6b99798b8a57f743f4973967d332362362dbb6cd
 deviceTested: 2026-12-28
 keywords:
   - me dejó el anticipo en efectivo

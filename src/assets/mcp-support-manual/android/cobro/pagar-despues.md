@@ -12,7 +12,7 @@ requiredPermissions:
 money: true
 deviceTested: 2026-12-30
 sourceRepo: avoqado-android
-sourceRef: fdb98f5e7c426f20551658742477f3ebbfece111
+sourceRef: 6b99798b8a57f743f4973967d332362362dbb6cd
 keywords:
   - fiado
   - dar fiado
@@ -40,7 +40,7 @@ Sí, puedes dar fiado: la venta se guarda a nombre del cliente con *Pagar despu�
 2. Toca *Seleccionar cliente* y elígelo. Si es otro, *Cambiar cliente*. El *Total a diferir* es lo que queda a deber.
 3. Toca *Continuar*. Al salir «¡Venta enviada a pagar después!», quedó guardada: no la captures otra vez.
 4. Cuando el cliente pague, entra a *Más* › *Cuentas* y toca el filtro *Abiertas*.
-5. Abre su cuenta: adentro dice *Cliente*. Revisa el folio, el nombre y el importe.
+5. Abre su cuenta: desde la versión 2.25.88, debajo del folio dice de quién es; adentro siempre dice *Cliente*. Revisa el folio, el nombre y el importe.
 6. Toca *Cobrar* con el importe y cobra como siempre: efectivo, terminal u otra forma.
 
 ## Ver cuánto te debe cada quien
@@ -53,6 +53,7 @@ Cobra desde el POS o la terminal, no con *Liquidar Saldo* del panel: ese botón 
 
 - No ves *Cuentas* en *Más*: puede estar escondida. Préndela en *Más* › *Ajustes* › *Personalizar menú* y toca *Guardar*.
 - No puedes buscar al cliente, o sale «No tienes permiso para cobrar. Pídeselo a tu gerente.»: a tu puesto le falta ese permiso.
+- «La tarjeta de $… de esta venta quedó sin confirmar. …»: mira la terminal antes de tocar *Continuar*. Si dice que se aprobó, no la dejes a deber ni la cobres otra vez.
 - «Esta venta ya tiene un cobro parcial: cobra primero su saldo pendiente. …»: ya cobraste una parte desde el carrito, y lo que falta no se puede dejar a deber.
 - No encuentras la cuenta: *Buscar por folio...* sólo busca el número, no el nombre. En la terminal, *Cuentas por cobrar* sí busca por nombre o teléfono.
 - «La venta de … no se pudo dejar para después: quedó en Carritos guardados.»: todavía no está a deber. Ábrela ahí y repítelo.

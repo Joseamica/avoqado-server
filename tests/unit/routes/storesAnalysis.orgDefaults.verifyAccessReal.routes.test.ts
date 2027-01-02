@@ -138,11 +138,15 @@ describe('puerta de la sucursal con el verifyAccess REAL', () => {
   })
   afterEach(() => spies.forEach(s => s.mockRestore()))
 
-  it('regresión: el OWNER de UNA tienda pasa el acceso a la sucursal y requireOwnerPlus (lee los defaults: 200)', async () => {
-    const res = await request(makeApp()).get(`${BASE}/org-tpv-defaults`).set(como('dueno-suc', 'OWNER'))
+  it.each(['org-tpv-defaults', 'org-tpv-defaults/stats', 'org-attendance-config'])(
+    '🔴 leer %s: el dueño de la org sin fila en la tienda sí; el OWNER de UNA tienda no, es de todas (hz:0817eb11:D2)',
+    async ruta => {
+      const deUna = await request(makeApp()).get(`${BASE}/${ruta}`).set(como('dueno-suc', 'OWNER'))
+      expect([deUna.status, deUna.body.message]).toEqual([403, 'Sólo el Propietario del negocio puede ver esta información.'])
 
-    expect(res.status).toBe(200)
-  })
+      expect((await request(makeApp()).get(`${BASE}/${ruta}`).set(como('dueno-org', 'OWNER'))).status).toBe(200)
+    },
+  )
 
   it.each([
     [
@@ -155,14 +159,17 @@ describe('puerta de la sucursal con el verifyAccess REAL', () => {
       { enableCardPayments: false },
       'Sólo el dueño del negocio puede cambiar la configuración de checador y terminales de todas las sucursales. Pídeselo al dueño.',
     ],
-  ])('🔴 …pero al ESCRIBIR %s lo frena la regla nueva (su mensaje, no el de los guardias de antes)', async (ruta, cuerpo, mensaje) => {
-    const res = await request(makeApp()).put(`${BASE}/${ruta}`).set(como('dueno-suc', 'OWNER')).send(cuerpo)
+  ])(
+    '🔴 al OWNER de UNA tienda, ESCRIBIR %s también lo frena la regla nueva (su mensaje, no el de los guardias de antes)',
+    async (ruta, cuerpo, mensaje) => {
+      const res = await request(makeApp()).put(`${BASE}/${ruta}`).set(como('dueno-suc', 'OWNER')).send(cuerpo)
 
-    expect(res.status).toBe(403)
-    expect(res.body).toEqual({ message: mensaje, code: 'ORG_OWNER_REQUIRED' })
-    expect(organizationDashboardService.upsertOrgTpvDefaults).not.toHaveBeenCalled()
-    expect(organizationDashboardService.upsertOrgAttendanceConfig).not.toHaveBeenCalled()
-  })
+      expect(res.status).toBe(403)
+      expect(res.body).toEqual({ message: mensaje, code: 'ORG_OWNER_REQUIRED' })
+      expect(organizationDashboardService.upsertOrgTpvDefaults).not.toHaveBeenCalled()
+      expect(organizationDashboardService.upsertOrgAttendanceConfig).not.toHaveBeenCalled()
+    },
+  )
 
   it('el dueño de la org, sin fila en la tienda, pasa los tres candados y guarda', async () => {
     const res = await request(makeApp())

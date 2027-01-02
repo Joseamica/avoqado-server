@@ -58,7 +58,7 @@ async function leerDelGerente(staffId: string): Promise<DelGerente & { permisos:
   if (!staff || staff.venues.some(v => v.role === 'SUPERADMIN')) return ninguna
 
   // Lo suyo no es «de gerente», aunque su ficha ahí diga ADMINISTRADOR.
-  const negociosSuyos = new Set(organizacionesDelDueno(staff.organizations, staff.venues))
+  const negociosSuyos = new Set(organizacionesDelDueno(staff.organizations))
   const fichas = staff.venues.filter(f => f.role !== 'OWNER' && !negociosSuyos.has(f.venue.organizationId))
   if (fichas.length === 0) return ninguna
 
