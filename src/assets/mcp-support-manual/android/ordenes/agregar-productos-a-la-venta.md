@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
 versionMin: 2.25.4
 sourceRepo: avoqado-android
-sourceRef: 681013d98ffb699e53cb476ff384fbdfad8114b6
+sourceRef: 0f709a764fa83ba30921b3656b5b021e7bd3bdd8
 keywords:
   - la pistola no lee los códigos
   - agregar producto
@@ -20,6 +20,7 @@ keywords:
   - repetir la misma opción
   - dos de la misma
   - no me deja poner dos iguales
+  - no me deja marcar otro extra
   - opciones del producto
   - nota a una opción
   - sin cebolla solo al consomé
@@ -51,6 +52,7 @@ Se hace en *Cobrar*. Los productos se cargan con el permiso de ver el menú; sin
 ## Problemas frecuentes
 
 - Si una opción no deja repetirse (casilla en vez de *−* y *+*), el grupo no tiene prendido «Se puede repetir la misma opción»: se prende en el panel, en el grupo de modificadores. En el iPad todavía se elige cada opción una vez.
+- Si una casilla sale apagada, ya marcaste el máximo del grupo (dice «Hasta 2» bajo su nombre): quita una para poner otra. El máximo se cambia en el panel. En versiones anteriores dejaba marcar de más.
 - Si faltan modificadores obligatorios, al tocar *Agregar al carrito* aparece arriba «Falta elegir: …». En variantes, debajo del botón aparece «Elige una opción de cada grupo para agregar.»
 - Si sale «Falta elegir: …» aunque ya elegiste todo lo que ese grupo ofrece, el grupo pide elegir más veces de las que sus opciones permiten: quien administra el menú le baja el mínimo o le agrega opciones en el panel (en el grupo de modificadores). El panel y la tablet ya no dejan guardar un grupo así: al intentarlo sale «La caja no podría vender los productos con este grupo: pide elegir 2 y con estas opciones sólo se pueden elegir 1. Agrega opciones o baja el mínimo.»
 - Si al escanear sale «Producto no encontrado», ese código no está en el catálogo cargado en este aparato: toca el botón *Actualizar productos* (junto a *Buscar*) y vuelve a escanear.

@@ -558,7 +558,7 @@
       "gateKind": "FEATURE"
     },
     "android/ordenes/agregar-productos-a-la-venta": {
-      "sha256": "39d34ad4f3c36259e8c058cde35935a5f4ceb96967bfd78a6f47dd1bda1ee780",
+      "sha256": "60f034ccdac27ea02b47c6c8adb4e96a2a5787abacf98a25135340cffa7ce274",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -3037,7 +3037,7 @@
       "gateKind": "FEATURE"
     },
     "windows/ordenes/agregar-productos-a-la-venta": {
-      "sha256": "44ba27a52fec2c1412c2737b7e534b622b56c594ab2290f2bceadee13ccf0234",
+      "sha256": "53e58bd3376a7143d71233ab510b9e0541249212cc1a661f0652f6217819a0d9",
       "requiredPermissions": [
         "menu:read"
       ]

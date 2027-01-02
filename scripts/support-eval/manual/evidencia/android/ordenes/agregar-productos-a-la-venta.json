@@ -1,8 +1,8 @@
 {
   "pagina": "android/ordenes/agregar-productos-a-la-venta",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6",
-  "version": "rama fix/hzbddf63f4-d1-pistola-con-aviso-y-buscador (sin publicar, PR #627): la pistola agrega con el aviso de la pistola encima y con el cursor en «Buscar», que conserva lo escrito (hz:bddf63f4:D1)",
+  "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8",
+  "version": "rama fix/maximo-de-extras-casillas (sin publicar): las casillas de extras respetan el máximo del grupo (hz:nube0000:na4a64f4)",
   "pasos": [
     {
       "paso": 1,
@@ -13,91 +13,91 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 123,
+      "linea": 149,
       "cita": "PRODUCTS(\"Todos los productos\"),"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3111,
-      "cita": "else -> cartViewModel.addProduct(product)"
+      "linea": 3284,
+      "cita": "else -> cartViewModel.addProduct(product, automatico)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3617,
+      "linea": 3827,
       "cita": "text = \"Buscar\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/search/SearchOverlayView.kt",
-      "linea": 150,
+      "linea": 164,
       "cita": "placeholder = \"Buscar productos...\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/search/SearchOverlayView.kt",
-      "linea": 95,
-      "cita": "is ResultadoDeBusqueda.DeProducto -> onProductTap(resultado.producto)"
+      "linea": 105,
+      "cita": "is ResultadoDeBusqueda.DeProducto -> onProductTap(resultado.producto, automaticoDe(resultado.producto))"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3659,
+      "linea": 3869,
       "cita": "contentDescription = \"Escanear código de barras\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 914,
+      "linea": 1033,
       "cita": "onBarcodeScan = { showBarcodeScanner = true },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3110,
+      "linea": 3283,
       "cita": "product.hasModifiers -> onSelectForDetail(product)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ModifierGroupSection.kt",
       "linea": 89,
-      "cita": "text = \"Requerido $selectedCount/$requiredCount\","
+      "cita": "text = \"Requerido $selectedCount/${group.minimoExigido}\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 744,
-      "cita": "text = \"Agregar al carrito\","
+      "linea": 803,
+      "cita": "else -> \"Agregar al carrito\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 746,
+      "linea": 806,
       "cita": "enabled = canAddToCart,"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ModifierGroupSection.kt",
-      "linea": 176,
+      "linea": 189,
       "cita": "text = nota?.let { \"Nota: $it\" } ?: \"+ Nota\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 415,
+      "linea": 460,
       "cita": "title = \"Nota de ${opcion.name}\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 1004,
+      "linea": 1080,
       "cita": "text = \"Guardar nota\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 918,
+      "linea": 1007,
       "cita": "actionLabel = if (text.isNotEmpty()) \"Eliminar\" else null,"
     },
     {
@@ -115,37 +115,37 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/variantes/HojaDeVariantes.kt",
-      "linea": 150,
-      "cita": "text = elegida?.let { TextosVariantes.agregarCon(it.displayPrice) } ?: TextosVariantes.AGREGAR,"
+      "linea": 159,
+      "cita": "text = elegida?.takeIf { automatico == null }?.let { TextosVariantes.agregarCon(it.displayPrice) } ?: TextosVariantes.AGREGAR,"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3109,
+      "linea": 3282,
       "cita": "product.soldByWeight -> onSelectForWeight(product)"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/WeightCapturePanel.kt",
-      "linea": 244,
+      "linea": 274,
       "cita": "placeholder = \"Peso (kg)\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/WeightCapturePanel.kt",
-      "linea": 238,
+      "linea": 268,
       "cita": "Text(\"Capturar manualmente\")"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/WeightCapturePanel.kt",
-      "linea": 226,
+      "linea": 256,
       "cita": "if (scaleConfigured && !manualMode) {"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/WeightCapturePanel.kt",
-      "linea": 329,
+      "linea": 360,
       "cita": "text = if (totalCents != null) \"Agregar • ${money(totalCents)}\" else \"Agregar\","
     }
   ],
@@ -158,7 +158,7 @@
     {
       "permiso": "menu:read",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/data/ProductsRepository.kt",
-      "linea": 102
+      "linea": 124
     }
   ],
   "plan": [],
@@ -167,7 +167,7 @@
     {
       "ruta": "Problema: «Falta elegir: …» al tocar Agregar al carrito con un grupo obligatorio vacío",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 371
+      "linea": 415
     },
     {
       "ruta": "Problema: en una variante, «Elige una opción de cada grupo para agregar.»",
@@ -177,42 +177,42 @@
     {
       "ruta": "Problema: código que no está en el catálogo",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1687
+      "linea": 1800
     },
     {
       "ruta": "Problema: el escaneo sólo busca en el catálogo cargado en el aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 2320
+      "linea": 3810
     },
     {
       "ruta": "Problema: el botón «Actualizar productos» vuelve a pedir el catálogo",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3118
+      "linea": 3852
     },
     {
       "ruta": "Problema: el botón llama a refreshProducts",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 788
+      "linea": 726
     },
     {
       "ruta": "Antes: el catálogo se hidrata del caché del aparato primero",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/data/ProductsRepository.kt",
-      "linea": 87
+      "linea": 109
     },
     {
       "ruta": "Antes: si la carga falla, sigue el catálogo cacheado",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/data/ProductsRepository.kt",
-      "linea": 149
+      "linea": 173
     },
     {
       "ruta": "Problema: búsqueda sin resultados",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/search/SearchOverlayView.kt",
-      "linea": 130
+      "linea": 200
     },
     {
       "ruta": "Problema: tras dar de alta o cambiar en el panel, «Actualizar productos» vuelve a pedir el catálogo",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 1368
+      "linea": 1432
     },
     {
       "ruta": "Si aparece «Todo ▸»: texto de la tarjeta",
@@ -222,12 +222,12 @@
     {
       "ruta": "Si aparece «Todo ▸»: sólo la cuadrícula se filtra (búsqueda, pistola y atajos leen todo)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 352
+      "linea": 397
     },
     {
       "ruta": "Si aparece «Todo ▸»: tocarla quita el filtro del aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 862
+      "linea": 1102
     },
     {
       "ruta": "Si aparece «Todo ▸»: con verTodo no hay filtro",
@@ -237,17 +237,22 @@
     {
       "ruta": "Problema: con modificadores obligatorios vacíos, tocar «Agregar al carrito» enciende «Falta elegir: …»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 612
+      "linea": 663
     },
     {
       "ruta": "Problema: «Falta elegir: …» sale arriba sólo si faltan grupos obligatorios",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 369
+      "linea": 413
     },
     {
       "ruta": "Problema: en variantes, el aviso va debajo del botón",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/variantes/HojaDeVariantes.kt",
-      "linea": 158
+      "linea": 167
+    },
+    {
+      "ruta": "Problema: casilla apagada al llegar al máximo del grupo («Hasta N»)",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ModifierGroupSection.kt",
+      "linea": 126
     }
   ],
   "aparato": {
