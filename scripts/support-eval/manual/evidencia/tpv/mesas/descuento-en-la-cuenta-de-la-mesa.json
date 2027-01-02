@@ -238,20 +238,28 @@
   ],
   "aparato": {
     "estado": "PROBADO",
-    "aparato": "PAX del laboratorio del Alien, sin cobro con tarjeta (sólo descuentos y efectivo frenado)",
-    "version": "2.23.0-sandbox del commit unido a main de la TPV (f8d33b15, PR #189), copia de QA com.jaac.avoqado_tpv.sandbox.d2es compilada con avq-verify (assembleSandboxDebug), contra el SERVIDOR local (develop) por un Toxiproxy en :3005",
-    "apkSha256": "6fa3a453dd37e4f9db8698269f585dd49fd97f622c6d25f7fc0f8846bdb9f123",
-    "fecha": "2026-12-08",
+    "aparato": "PAX del laboratorio del Alien: cupón tecleado, quitado y cobrado en efectivo; sin cobro con tarjeta",
+    "version": "2.25.1-sandbox de la rama del PR de la TPV (735f0d37e), copia de QA com.jaac.avoqado_tpv.sandbox.d3cupon compilada con avq-verify, contra el SERVIDOR de esta rama por un Toxiproxy",
+    "apkSha256": "43059ac52967ee6cdd8e267a82ac873915b4564119162a81b7be1241598486b1",
+    "fecha": "2027-01-02",
     "fotos": [
-      "docs/audit/2026-12-08-d2-tpv-descuento-con-ambito-sin-red/full-testing/screenshots/78-sin-red-aviso.png",
-      "docs/audit/2026-12-08-d2-tpv-descuento-con-ambito-sin-red/full-testing/screenshots/79-efectivo-frenado.png",
-      "docs/audit/2026-12-08-d2-tpv-descuento-con-ambito-sin-red/full-testing/screenshots/80-con-red-liberada.png",
-      "docs/audit/2026-12-08-d2-tpv-descuento-con-ambito-sin-red/full-testing/screenshots/83-acciones-rechazadas.png"
+      "docs/audit/2027-01-02-cupon-en-mesas-tpv/recorrido/16.png",
+      "docs/audit/2027-01-02-cupon-en-mesas-tpv/recorrido/22.png",
+      "docs/audit/2027-01-02-cupon-en-mesas-tpv/recorrido/27.png",
+      "docs/audit/2027-01-02-cupon-en-mesas-tpv/recorrido/31.png",
+      "docs/audit/2027-01-02-cupon-en-mesas-tpv/recorrido/43.png",
+      "docs/audit/2027-01-02-cupon-en-mesas-tpv/recorrido/48.png",
+      "docs/audit/2027-01-02-cupon-en-mesas-tpv/recorrido/60.png",
+      "docs/audit/2027-01-02-cupon-en-mesas-tpv/recorrido/69.png",
+      "docs/audit/2027-01-02-cupon-en-mesas-tpv/recorrido/82.png",
+      "docs/audit/2027-01-02-cupon-en-mesas-tpv/recorrido/98.png",
+      "docs/audit/2027-01-02-cupon-en-mesas-tpv/recorrido/116.png"
     ],
     "filasCreadas": [
-      "av-db-25: mesas de prueba con el descuento FULLTEST-D2 Bebidas 20% (categoría) y uno de toda la cuenta; cuentas canceladas y descuento borrado al terminar; sin cobro con tarjeta"
+      "av-db-25: mesas de prueba con el descuento FULLTEST-D2 Bebidas 20% (categoría) y uno de toda la cuenta; cuentas canceladas y descuento borrado al terminar; sin cobro con tarjeta",
+      "copia desechable av-db-25-d3-cupon (borrada al terminar): cupones FULLTEST-D3 D3VERANO20 y D3_OTONO15, tres cuentas de mesa y el puesto de mesero sin «Canjear cupones»"
     ],
-    "nota": "8-dic (D2), con el APK de f8d33b15: Mesas › mesa › Pagar › «+ Agregar descuento» › FULLTEST-D2 Bebidas 20% con el WiFi apagado y dos toques: la hoja se cierra, abajo sale «Sin conexión: no pudimos confirmar el descuento. Cuando la cuenta se sincronice, revisa el total…» hasta «Entendido», se encola uno solo y Efectivo queda frenado («Falta confirmar el último cambio…»). Con red, en ~13 s: el SERVIDOR lo rechaza, la mesa se libera ($30 sin descuento) y sale en «Acciones rechazadas» con «El descuento no estaba en la cuenta…». Los demás casos se midieron ese mismo día con el APK anterior del mismo arreglo (47e0679a, b7f6a5c2…, fotos 17–51 de la misma carpeta): SERVIDOR colgado (aviso a los ~29 s, mismo final), respuesta perdida (el SERVIDOR sí lo aplicó; el reenvío contesta «ya está», un solo descuento), red lenta (3 s ± 1 s: «Descuento aplicado» a los ~13 s, sin aviso falso) y descuento de toda la cuenta sin red («guardado», se aplica al volver). La evidencia anterior (26-nov, D51: cortesía en gris y gerente) sigue en docs/audit/2026-11-25-defectos-lealtad-referidos/d51/pax/. Quitar el cobro por servicio automático de una cuenta ya separada no se probó en un aparato: sólo con las pruebas del SERVIDOR (hz:cf2c4372:D4). hz:2eb4740a:D13 (2026-12-29): lo del descuento que se pone solo se leyó en el código de sourceRef; para esta guía no se probó en un aparato."
+    "nota": "2-ene (D3), cupón en Mesas: «Descuento» › «Cupón» › código › «Aplicar cupón» baja el total y se cobra en efectivo; código que no existe y el mismo dos veces contestan su motivo; «Quitar» lo retira; con el WiFi apagado sale «Sin conexión: el cupón necesita internet…» y no se encola; SERVIDOR colgado y respuesta perdida frenan el cobro hasta releer; red lenta pone el descuento en unos 5 s; un código con guion bajo entra; un mesero sin «Canjear cupones» ve el botón en gris con su razón; con letra 1.3 no se corta nada. 8-dic (D2), con el APK de f8d33b15: Mesas › mesa › Pagar › «+ Agregar descuento» › FULLTEST-D2 Bebidas 20% con el WiFi apagado y dos toques: la hoja se cierra, abajo sale «Sin conexión: no pudimos confirmar el descuento. Cuando la cuenta se sincronice, revisa el total…» hasta «Entendido», se encola uno solo y Efectivo queda frenado («Falta confirmar el último cambio…»). Con red, en ~13 s: el SERVIDOR lo rechaza, la mesa se libera ($30 sin descuento) y sale en «Acciones rechazadas» con «El descuento no estaba en la cuenta…». Los demás casos se midieron ese mismo día con el APK anterior del mismo arreglo (47e0679a, b7f6a5c2…, fotos 17–51 de la misma carpeta): SERVIDOR colgado (aviso a los ~29 s, mismo final), respuesta perdida (el SERVIDOR sí lo aplicó; el reenvío contesta «ya está», un solo descuento), red lenta (3 s ± 1 s: «Descuento aplicado» a los ~13 s, sin aviso falso) y descuento de toda la cuenta sin red («guardado», se aplica al volver). La evidencia anterior (26-nov, D51: cortesía en gris y gerente) sigue en docs/audit/2026-11-25-defectos-lealtad-referidos/d51/pax/. Quitar el cobro por servicio automático de una cuenta ya separada no se probó en un aparato: sólo con las pruebas del SERVIDOR (hz:cf2c4372:D4). hz:2eb4740a:D13 (2026-12-29): lo del descuento que se pone solo se leyó en el código de sourceRef; para esta guía no se probó en un aparato."
   },
   "codex": {
     "lote": 4,
