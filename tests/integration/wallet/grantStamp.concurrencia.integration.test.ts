@@ -122,6 +122,34 @@ describe('grantStamp con dos ventas del MISMO cliente al mismo tiempo (Postgres 
     expect(await earnsDe(c)).toBe(1)
   })
 
+  it('🔴 tope de 1 al día: cobró mal, devolvió y volvió a cobrar → la segunda venta SÍ da su sello, y una tercera ya no (hz:57ef22f9:D11)', async () => {
+    await programa(1, 7)
+    const c = await cliente()
+    const mal = await venta()
+    expect((await grantStamp(venueId!, c, mal)).granted).toBe(true)
+    await prisma.payment.create({
+      data: {
+        venueId: venueId!,
+        orderId: mal,
+        amount: -50,
+        tipAmount: 0,
+        method: 'CASH',
+        type: 'REFUND',
+        status: 'COMPLETED',
+        feePercentage: 0,
+        feeAmount: 0,
+        netAmount: -50,
+      },
+    })
+    expect((await reverseStampForOrder(venueId!, mal)).reversed).toBe(true)
+
+    expect((await grantStamp(venueId!, c, await venta())).granted).toBe(true)
+    expect(await grantStamp(venueId!, c, await venta())).toMatchObject({ granted: false, reason: 'DAILY_LIMIT_REACHED' })
+    expect(await prisma.stampCard.aggregate({ where: { venueId, customerId: c }, _sum: { stampsEarned: true } })).toMatchObject({
+      _sum: { stampsEarned: 1 },
+    })
+  })
+
   it('🔴 cartilla a UN sello de completarse: un premio, y el segundo sello cae en la cartilla NUEVA (no se pierde)', async () => {
     await programa(0, 2) // sin tope; cartillas de 2
     const c = await cliente()

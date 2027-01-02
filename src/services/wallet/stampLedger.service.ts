@@ -500,8 +500,9 @@ const textoDelAsiento = (asiento: AsientoDeSello) =>
  * corta en cuanto alcanza el tope. Para ventas da el mismo número que antes de la fase 3 (todos sus EARN tienen `reservationId`
  * null), y un EARN cuya venta se borró (`orderId` en null por `onDelete: SetNull`) sigue contando, como siempre.
  *
- * hz:57ef22f9: la cuenta de un encargo cuyo sello ya se quitó no es la visita de hoy: «Lo anoté mal» la devuelve y lo que falta se paga
- * el mismo día en otra cuenta. Una venta normal devuelta sí sigue contando.
+ * hz:57ef22f9:D11: una visita a la que ya se le QUITÓ su sello no gasta el tope: la venta se devolvió (o se corrigió el abono de un
+ * encargo) o la llegada se deshizo, y lo que se vuelve a cobrar o a marcar ese día da su sello. Si la reversa no pudo quitar nada
+ * (`quantity: 0`), sigue contando.
  */
 export async function visitasDelDia(
   db: Prisma.TransactionClient,
@@ -514,15 +515,17 @@ export async function visitasDelDia(
     stampCard: { customerId },
     createdAt: { gte: venueStartOfDay(tz, ref), lte: venueEndOfDay(tz, ref) },
   }
-  const encargoSinSello = { workOrderId: { not: null }, stampEvents: { some: { venueId, type: StampEventType.REVERSAL } } }
-  const ventas = await db.stampEvent.count({ where: { ...base, part: 0, reservationId: null, NOT: { order: encargoSinSello } } })
+  const selloQuitado = { stampEvents: { some: { venueId, type: StampEventType.REVERSAL, quantity: { lt: 0 } } } }
+  const ventas = await db.stampEvent.count({ where: { ...base, part: 0, reservationId: null, NOT: { order: selloQuitado } } })
   if (ventas >= hasta) return hasta
   const llegadas = await db.stampEvent.groupBy({
     by: ['reservationId'],
     where: {
       ...base,
+      type: { in: [StampEventType.EARN, StampEventType.REVERSAL] },
       AND: [{ reservationId: { not: null } }, ...(sinReservaId ? [{ NOT: { reservationId: sinReservaId } }] : [])],
     },
+    having: { quantity: { _sum: { gt: 0 } } },
     orderBy: { reservationId: 'asc' },
     // Sólo hace falta saber si alcanza el tope.
     take: hasta - ventas,
