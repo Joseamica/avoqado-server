@@ -296,6 +296,11 @@
       "linea": 688
     },
     {
+      "ruta": "Problema (hz:57ef22f9:D13): pagada de dos formas, la de la mayor parte; en empate, la del cobro con tarjeta",
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 2879
+    },
+    {
       "ruta": "Problema: motivo 03",
       "archivo": "src/locales/es/cfdi.json",
       "linea": 94
