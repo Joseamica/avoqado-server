@@ -16586,7 +16586,7 @@
       },
       {
         "pagina": "dashboard/cuentas-por-cobrar/liquidar-cuenta-por-cobrar",
-        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+        "sourceRef": "4f763ccd941dfa3f954e033bca454dfec51655a9"
       },
       {
         "pagina": "dashboard/cuentas-por-cobrar/liquidar-saldo-de-cliente",
@@ -17400,7 +17400,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/order.dashboard.service.ts": [
       {
         "pagina": "dashboard/cuentas-por-cobrar/liquidar-cuenta-por-cobrar",
-        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+        "sourceRef": "4f763ccd941dfa3f954e033bca454dfec51655a9"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-vendedor",
@@ -18882,7 +18882,7 @@
       },
       {
         "pagina": "dashboard/cuentas-por-cobrar/liquidar-cuenta-por-cobrar",
-        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+        "sourceRef": "4f763ccd941dfa3f954e033bca454dfec51655a9"
       },
       {
         "pagina": "dashboard/equipo/agregar-checada",
@@ -20202,7 +20202,7 @@
       },
       {
         "pagina": "dashboard/cuentas-por-cobrar/liquidar-cuenta-por-cobrar",
-        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+        "sourceRef": "4f763ccd941dfa3f954e033bca454dfec51655a9"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
@@ -20530,7 +20530,7 @@
       },
       {
         "pagina": "dashboard/cuentas-por-cobrar/liquidar-cuenta-por-cobrar",
-        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+        "sourceRef": "4f763ccd941dfa3f954e033bca454dfec51655a9"
       },
       {
         "pagina": "dashboard/cuentas-por-cobrar/liquidar-saldo-de-cliente",
@@ -22144,7 +22144,7 @@
     "avoqado-web-dashboard:src/pages/Reports/PayLaterAging.tsx": [
       {
         "pagina": "dashboard/cuentas-por-cobrar/liquidar-cuenta-por-cobrar",
-        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+        "sourceRef": "4f763ccd941dfa3f954e033bca454dfec51655a9"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reports/PaymentMethods.tsx": [
@@ -23060,7 +23060,7 @@
       },
       {
         "pagina": "dashboard/cuentas-por-cobrar/liquidar-cuenta-por-cobrar",
-        "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+        "sourceRef": "4f763ccd941dfa3f954e033bca454dfec51655a9"
       },
       {
         "pagina": "dashboard/cuentas-por-cobrar/liquidar-saldo-de-cliente",
