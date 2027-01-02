@@ -2876,6 +2876,7 @@ class OrganizationDashboardService {
       if (status === 'APPROVED' && depositAmount != null && depositAmount > 0) {
         await tx.cashDeposit.create({
           data: {
+            timeEntryId,
             staffId: timeEntry.staffId,
             venueId: timeEntry.venueId,
             amount: new Prisma.Decimal(depositAmount),
@@ -2916,7 +2917,7 @@ class OrganizationDashboardService {
 
   /**
    * Reset a time entry validation back to PENDING
-   * Also deletes any associated CashDeposit created during approval
+   * Also deletes the CashDeposit created when approving THIS time entry
    *
    * @param performedBy quién la regresa a pendiente: nadie regresa la suya (misma regla que validar).
    */
@@ -2957,8 +2958,9 @@ class OrganizationDashboardService {
       })
       if (transicion.count !== 1) return null
 
-      // Delete any CashDeposit created around the same time as validation
-      if (timeEntry.validatedAt) {
+      // Sólo una aprobada trae depósito, y es el que dice ser de ella. Por la hora se buscan nada más los de antes de
+      // `timeEntryId`: así se borraba el de otra checada validada en los mismos segundos (hz:0e225ce4:D2).
+      if (timeEntry.validationStatus === 'APPROVED' && timeEntry.validatedAt) {
         const windowStart = new Date(timeEntry.validatedAt.getTime() - 5000)
         const windowEnd = new Date(timeEntry.validatedAt.getTime() + 5000)
         await tx.cashDeposit.deleteMany({
@@ -2966,7 +2968,7 @@ class OrganizationDashboardService {
             staffId: timeEntry.staffId,
             venueId: timeEntry.venueId,
             status: 'APPROVED',
-            createdAt: { gte: windowStart, lte: windowEnd },
+            OR: [{ timeEntryId }, { timeEntryId: null, createdAt: { gte: windowStart, lte: windowEnd } }],
           },
         })
       }
