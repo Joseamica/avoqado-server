@@ -5951,6 +5951,8 @@ router.post(
   '/venues/:venueId/orders/:orderId/discounts/coupon',
   authenticateTokenMiddleware,
   checkPermission('discounts:apply'),
+  // hz:3f9045b4:D3: canjear es «Canjear cupones», como en el POS y en «Cobrar». Se suma al de arriba, que es el de quitarlo.
+  checkPermission('coupons:redeem'),
   validateRequest(applyCouponCodeSchema),
   discountController.applyCouponCode,
 )
