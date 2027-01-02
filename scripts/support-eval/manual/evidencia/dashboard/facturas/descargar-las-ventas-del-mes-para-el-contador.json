@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/facturas/descargar-las-ventas-del-mes-para-el-contador",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "be3c532bd9c5f6f91100674d9c692be758f1234d",
+  "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7",
   "version": "main",
   "pasos": [
     {
@@ -13,19 +13,19 @@
     {
       "paso": 1,
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 818,
+      "linea": 825,
       "cita": "{!sinLeer && <GlobalInvoiceSection emisores={emisores} live={hasCfdi} />}"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 196,
+      "linea": 203,
       "cita": "{t('paraElContador.boton')}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 859,
+      "linea": 909,
       "cita": "\"boton\": \"Descargar para mi contador\","
     },
     {
@@ -37,7 +37,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 865,
+      "linea": 915,
       "cita": "\"descargar\": \"Descargar Excel\","
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 891,
+      "linea": 941,
       "cita": "\"falta\": \"Falta facturar\","
     },
     {
@@ -79,7 +79,7 @@
     {
       "paso": 6,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 878,
+      "linea": 928,
       "cita": "\"revisar\": \"Por revisar\""
     }
   ],
@@ -97,7 +97,7 @@
     {
       "permiso": "cfdi:view",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4181
+      "linea": 4183
     }
   ],
   "plan": [
@@ -112,32 +112,32 @@
     {
       "ruta": "Problema: el mes no ha terminado",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 864
+      "linea": 914
     },
     {
       "ruta": "Problema: por revisar",
       "archivo": "avoqado-server/src/services/fiscal/archivoDelContador.service.ts",
-      "linea": 117
+      "linea": 119
     },
     {
       "ruta": "Problema: la global de Avoqado encendida",
       "archivo": "avoqado-server/src/services/fiscal/archivoDelContador.service.ts",
-      "linea": 122
+      "linea": 124
     },
     {
       "ruta": "Problema: propina y dos formas de pago",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 931
+      "linea": 981
     },
     {
       "ruta": "Problema: mes del último cobro",
       "archivo": "avoqado-server/src/services/fiscal/cfdiGlobal.service.ts",
-      "linea": 2506
+      "linea": 3023
     },
     {
       "ruta": "Problema: una sola sucursal",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 883
+      "linea": 933
     }
   ],
   "aparato": {

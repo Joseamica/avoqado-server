@@ -1,37 +1,37 @@
 {
   "pagina": "android/recibos/enviar-recibo-por-whatsapp-o-correo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "5c1b99b4682dcbfb336f676b5af6cfc92d5434c8",
-  "version": "rama fix/ticket-tras-sincronizar (la siguiente a 2.25.87)",
+  "sourceRef": "c3d14e31659a3780db1908e65083e055b80f38e4",
+  "version": "develop (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 226,
+      "linea": 228,
       "cita": "text = \"Venta nueva\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 515,
+      "linea": 517,
       "cita": "cuentaMixta == null -> \"Enviar por WhatsApp\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 495,
+      "linea": 497,
       "cita": "cuentaMixta == null -> \"Enviar por correo\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 541,
+      "linea": 543,
       "cita": "title = if (cuentaMixta == null) \"Enviar ticket por WhatsApp\" else \"Enviar ticket del último pago\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 724,
+      "linea": 726,
       "cita": "text = if (isSending) \"Enviando...\" else \"Enviar\","
     },
     {
@@ -67,19 +67,19 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 502,
+      "linea": 504,
       "cita": "text = \"WhatsApp\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 492,
+      "linea": 494,
       "cita": "text = \"Correo\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 600,
+      "linea": 602,
       "cita": "message = \"¡Ticket enviado!\","
     }
   ],

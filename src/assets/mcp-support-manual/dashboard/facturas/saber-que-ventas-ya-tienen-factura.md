@@ -11,7 +11,7 @@ featureCode: CFDI
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: ee1e5097a581d2e3ddf3371f02cb801fc5bb0697
+sourceRef: 5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7
 browserTested: 2026-12-31
 keywords:
   - qué ticket ya fue facturado
