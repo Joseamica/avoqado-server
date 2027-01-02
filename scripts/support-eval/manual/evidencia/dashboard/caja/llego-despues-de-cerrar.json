@@ -143,6 +143,16 @@
       "ruta": "La tablet trae los ~20 cortes más recientes: el SERVIDOR da 20 por página; uno más viejo se ve en el panel",
       "archivo": "avoqado-server/src/controllers/mobile/cash-drawer.mobile.controller.ts",
       "linea": 351
+    },
+    {
+      "ruta": "Problema: también sale en el detalle de un turno ya cerrado",
+      "archivo": "src/pages/Shift/components/ShiftCashDrawerCard.tsx",
+      "linea": 86
+    },
+    {
+      "ruta": "Problema: sin aparato conocido, el renglón no lo dice",
+      "archivo": "src/pages/Shift/components/LlegoDespues.tsx",
+      "linea": 75
     }
   ],
   "aparato": {

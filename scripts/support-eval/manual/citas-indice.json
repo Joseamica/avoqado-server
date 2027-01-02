@@ -22863,6 +22863,12 @@
         "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Shift/components/ShiftCashDrawerCard.tsx": [
+      {
+        "pagina": "dashboard/caja/llego-despues-de-cerrar",
+        "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Team/TeamId.tsx": [
       {
         "pagina": "dashboard/equipo/editar-persona",

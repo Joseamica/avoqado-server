@@ -831,7 +831,7 @@
       ]
     },
     "dashboard/caja/llego-despues-de-cerrar": {
-      "sha256": "48d9b3c35dc3ceebb83f3dac2e78958f6bb5fb316323573527c557f7d95fd6f9",
+      "sha256": "6b4806ff8f24e5bbf2fc13a1aff65aaf1f057bc2b7e5abec861b50b3aec83743",
       "requiredPermissions": [
         "shifts:read"
       ]
