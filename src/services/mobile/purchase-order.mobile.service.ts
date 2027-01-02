@@ -174,51 +174,34 @@ export interface CrearOrdenMovil {
 }
 
 /**
- * Busca y, si no está, crea. Si otra petición lo creó en el mismo instante (choque de llave única), usa el suyo, como el
- * `create_or_find_by` de Rails o un `INSERT … ON CONFLICT` (D41 · T0b, Codex t0b-r8 #1).
+ * El proveedor que la app manda por su nombre (iOS de hoy y las ANDROID viejas): lo busca y, si no está, lo crea. Si choca con la llave
+ * única, es una de dos:
+ * - otra petición lo creó en el mismo instante: usa el suyo, como el `create_or_find_by` de Rails (D41 · T0b, Codex t0b-r8 #1);
+ * - alguien lo había borrado (el nombre es único contando a los borrados): regresa el MISMO (hz:ca90a0aa:D1). Lo mismo que se decidió
+ *   para un producto borrado que vuelve (founder, 29-sep): `docs/decisiones-de-producto/precedentes.md` del workspace.
  */
-async function crearOReusar<T>(buscar: () => Promise<T | null>, crear: () => Promise<T>): Promise<T> {
+async function proveedorPorNombre(venueId: string, name: string, staffId: string): Promise<{ id: string }> {
+  const buscar = () => prisma.supplier.findFirst({ where: { venueId, name, deletedAt: null }, select: { id: true } })
   const ya = await buscar()
   if (ya) return ya
   try {
-    return await crear()
+    return await prisma.supplier.create({ data: { venueId, name }, select: { id: true } })
   } catch (e) {
     if ((e as { code?: string })?.code !== 'P2002') throw e
     const otro = await buscar()
-    if (!otro) throw e
-    return otro
+    if (otro) return otro
+    const { count } = await prisma.supplier.updateMany({
+      where: { venueId, name, deletedAt: { not: null } }, // dos a la vez: sólo una lo regresa y lo anota
+      data: { deletedAt: null, deletedBy: null, active: true },
+    })
+    const regresado = await buscar()
+    if (!regresado) throw e
+    if (count > 0) {
+      const data = { name, restaurado: true }
+      logAction({ staffId, venueId, action: 'SUPPLIER_UPDATED', entity: 'Supplier', entityId: regresado.id, data })
+    }
+    return regresado
   }
-}
-
-/**
- * El proveedor que la app manda por su nombre (iOS de hoy y las ANDROID viejas). Si alguien lo borró, regresa el MISMO: el nombre es
- * único en la sucursal contando a los borrados, así que crearlo otra vez tronaba con un 500 (hz:ca90a0aa:D1). Lo mismo que ya se
- * decidió para un producto borrado que vuelve (founder, 29-sep): `docs/decisiones-de-producto/precedentes.md` del workspace.
- */
-const proveedorPorNombre = (venueId: string, name: string, staffId: string) => {
-  const select = { id: true } as const
-  return crearOReusar(
-    () => prisma.supplier.findFirst({ where: { venueId, name, deletedAt: null }, select }),
-    async () => {
-      const borrado = await prisma.supplier.findFirst({ where: { venueId, name, deletedAt: { not: null } }, select })
-      if (!borrado) return prisma.supplier.create({ data: { venueId, name }, select })
-      const { count } = await prisma.supplier.updateMany({
-        where: { id: borrado.id, deletedAt: { not: null } }, // dos a la vez: sólo una lo regresa y lo anota
-        data: { deletedAt: null, deletedBy: null, active: true },
-      })
-      if (count > 0) {
-        logAction({
-          staffId,
-          venueId,
-          action: 'SUPPLIER_UPDATED',
-          entity: 'Supplier',
-          entityId: borrado.id,
-          data: { name, restaurado: true },
-        })
-      }
-      return borrado
-    },
-  )
 }
 
 const SIN_DESTINO = (n: number) =>
