@@ -4764,6 +4764,7 @@ model TimeEntry {
   validatedBy      String? // StaffId of manager who validated
   validatedAt      DateTime?
   validationNote   String? // Reason for rejection
+  cashDeposit      CashDeposit?
 
   // Checada desde el celular (app de campo): llaves de idempotencia, hora y ubicación falsa
   llaveEntrada           String?
@@ -15716,6 +15717,10 @@ model CashDeposit {
   staff   Staff  @relation(fields: [staffId], references: [id], onDelete: Cascade)
   venueId String
   venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  /// La checada con la que se aprobó: «Deshacer» borra sólo el suyo. null en los de antes del 2-ene-2027.
+  timeEntryId String?    @unique
+  timeEntry   TimeEntry? @relation(fields: [timeEntryId], references: [id], onDelete: SetNull)
 
   amount    Decimal           @db.Decimal(10, 2)
   method    CashDepositMethod

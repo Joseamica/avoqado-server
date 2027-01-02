@@ -1,5 +1,5 @@
 /**
- * Las dos preguntas que se le hacen a un renglón de cuenta sobre vales por área (v7), en un solo lugar.
+ * Las preguntas que se le hacen a una cuenta y a sus renglones sobre vales por área (v7), en un solo lugar.
  *
  * 🔴 D1 (21-oct-2026, tablero hz:11d84b54:D1): el vale de una venta CANCELADA se puede volver a cobrar en otra cuenta. El renglón de la
  * cuenta cancelada se queda ahí (producto, IVA, peso, asignaciones) con la procedencia en `releasedAreaTicketLineId` y suelta el vínculo
@@ -17,4 +17,9 @@ export function esRenglonDeVale(renglon: Renglon): boolean {
 /** El vale de este renglón ya se cobró en otra cuenta: aquí no se descuenta inventario ni se manda a cocina. */
 export function esValeRevendido(renglon: Renglon): boolean {
   return renglon.areaTicketLineId == null && renglon.releasedAreaTicketLineId != null
+}
+
+/** ¿La venta trae vales? Su TAKEOUT lo puso el SERVIDOR: las apps del POS no lo leen como «Para llevar» (hz:0dc01bdd:D1). */
+export function traeVales(venta: { areaDeliveryCode?: string | null; areaTicketCode?: string | null; items?: Renglon[] }): boolean {
+  return venta.areaDeliveryCode != null || venta.areaTicketCode != null || (venta.items ?? []).some(esRenglonDeVale)
 }

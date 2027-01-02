@@ -14,6 +14,7 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     ecommerceMerchant: { findUnique: jest.fn().mockResolvedValue(null) },
     fiscalEmisor: { findMany: jest.fn().mockResolvedValue([]) },
     orderDiscount: { findMany: jest.fn() },
+    $queryRaw: jest.fn().mockResolvedValue([]), // lo devuelto de cada cobro (`loQueQuedoPagado`)
   },
 }))
 jest.mock('../../../../src/config/logger', () => ({
@@ -303,12 +304,12 @@ describe('loadOrderForCfdiFromDb', () => {
     orderMock.mockResolvedValue(anOrder())
     cfgMock.mockResolvedValue(aConfig())
     await loadOrderForCfdiFromDb('o1')
-    // the query must filter payments by status COMPLETED and by eligible type (REGULAR/FAST/legacy null); a refund only comes along when it
-    // reopened the balance (hz:57ef22f9:D6), and it never counts as a payment
+    // the query must filter payments by status COMPLETED and by eligible type (REGULAR/FAST/legacy null); a refund comes along only to know
+    // there was one (hz:57ef22f9:D6 and D13), and it never counts as a payment
     const arg = orderMock.mock.calls[0][0]
     expect(arg.select.payments.where).toEqual({
       status: 'COMPLETED',
-      OR: [{ type: { in: ['REGULAR', 'FAST'] } }, { type: null }, { reopenedAmount: { gt: 0 } }],
+      OR: [{ type: { in: ['REGULAR', 'FAST', 'REFUND'] } }, { type: null }],
     })
   })
 

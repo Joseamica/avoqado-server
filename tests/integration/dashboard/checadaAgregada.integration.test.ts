@@ -343,6 +343,57 @@ describe('con la validación de la organización', () => {
     expect(await suyas()).toHaveLength(0)
   })
 
+  // hz:0e225ce4:D2: el depósito se buscaba por persona, sucursal y ±5 s, y «Deshacer» se llevaba el de la checada de al lado.
+  describe('«Deshacer» sólo borra el depósito de SU checada', () => {
+    const tarde = { clockInTime: cdmx('2026-12-15T19:00'), clockOutTime: cdmx('2026-12-15T21:00') }
+    const validar = async (id: string, status: 'APPROVED' | 'REJECTED', deposito?: number) =>
+      organizationDashboardService.validateTimeEntry(id, await org(), m.owner, status, undefined, deposito)
+    const depositos = async () =>
+      (await prisma.cashDeposit.findMany({ where: { staffId: m.ana }, orderBy: { amount: 'asc' } })).map(d => Number(d.amount))
+
+    it.each([
+      ['rechazada', 'REJECTED' as const],
+      ['aprobada sin depósito', 'APPROVED' as const],
+    ])('🔴 deshacer una %s en los mismos segundos no toca el depósito de la otra', async (_caso, status) => {
+      const conDeposito = await checada({ clockInTime: ENTRADA, clockOutTime: SALIDA })
+      const otra = await checada(tarde)
+      await validar(conDeposito.id, 'APPROVED', 150)
+      await validar(otra.id, status)
+
+      await deshacer(otra.id)
+      expect(await depositos()).toEqual([150])
+      await deshacer(conDeposito.id)
+      expect(await depositos()).toEqual([])
+    })
+
+    it('🔴 con depósito en las dos, cada una borra el suyo', async () => {
+      const una = await checada({ clockInTime: ENTRADA, clockOutTime: SALIDA })
+      const otra = await checada(tarde)
+      await validar(una.id, 'APPROVED', 150)
+      await validar(otra.id, 'APPROVED', 90)
+
+      await deshacer(otra.id)
+      expect(await depositos()).toEqual([150])
+    })
+
+    it('un depósito de antes, que no dice de qué checada es, se borra al deshacer la aprobada y no al deshacer una rechazada', async () => {
+      const ahora = new Date()
+      const deAntes = () =>
+        prisma.cashDeposit.create({
+          data: { staffId: m.ana, venueId: m.venueId, amount: 150, method: 'BANK_TRANSFER', status: 'APPROVED', createdAt: ahora },
+        })
+      const validada = { validatedAt: ahora, validatedBy: m.owner }
+      const aprobada = await checada({ clockInTime: ENTRADA, clockOutTime: SALIDA, validationStatus: 'APPROVED', ...validada })
+      const rechazada = await checada({ ...tarde, validationStatus: 'REJECTED', ...validada })
+      await deAntes()
+
+      await deshacer(rechazada.id)
+      expect(await depositos()).toEqual([150])
+      await deshacer(aprobada.id)
+      expect(await depositos()).toEqual([])
+    })
+  })
+
   // Codex r3 #1: la ventana decía «Está rechazada: sus horas ya no cuentan», otra persona la regresó a pendiente y «Quitar» borraba 9 h vivas.
   it('🔴 si cambió desde que la vieron (rechazada y ya no), no se quita: se dice cómo está ahora', async () => {
     const { timeEntryId } = await agregar()

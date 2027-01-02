@@ -4,6 +4,7 @@
  * individual use la MISMA regla (tarjetas de regalo, auditoría r1 B-2) sin que `cfdi.service.ts` importe `cfdiGlobal.service.ts`
  * (que ya lo importa a él: sería un ciclo). Suma POR FORMA (`mapFormaPago`); a igual suma gana la forma con el cobro suelto mayor;
  * si también empata, la clave SAT menor (ni la hora ni el id deciden). '99' y `[]` si no hay cobros.
+ * `enEmpate`: a igual suma el SAT deja elegir «a su consideración», y la factura individual elige ésta (nunca '99', que no dice nada).
  * Recibe cobros YA elegibles: el filtro `esCobroElegible` lo aplica quien llama (vive en `cfdi.service.ts`).
  */
 import type { PaymentMethod } from '@prisma/client'
@@ -81,7 +82,7 @@ export function cobradoPorForma(cobros: readonly CobroConForma[]): Array<{ forma
   return [...suma].map(([forma, cents]) => ({ forma, cents })).sort((a, b) => b.cents - a.cents || porClave(a.forma, b.forma))
 }
 
-export function formaGanadoraDeCobros<T extends CobroConForma>(cobros: readonly T[]): { forma: string; pagos: T[] } {
+export function formaGanadoraDeCobros<T extends CobroConForma>(cobros: readonly T[], enEmpate?: string): { forma: string; pagos: T[] } {
   const grupos = new Map<string, { sumaCents: number; mayorCents: number; pagos: T[] }>()
   for (const p of cobros) {
     const forma = mapFormaPago(p.method, formaDeclarada(p))
@@ -89,6 +90,9 @@ export function formaGanadoraDeCobros<T extends CobroConForma>(cobros: readonly 
     const cents = aCentavos(p.amount)
     grupos.set(forma, { sumaCents: g.sumaCents + cents, mayorCents: Math.max(g.mayorCents, cents), pagos: [...g.pagos, p] })
   }
-  const [ganadora] = [...grupos].sort(([fa, a], [fb, b]) => b.sumaCents - a.sumaCents || b.mayorCents - a.mayorCents || porClave(fa, fb))
+  const elegida = (forma: string) => Number(forma === enEmpate && forma !== '99')
+  const [ganadora] = [...grupos].sort(
+    ([fa, a], [fb, b]) => b.sumaCents - a.sumaCents || elegida(fb) - elegida(fa) || b.mayorCents - a.mayorCents || porClave(fa, fb),
+  )
   return ganadora ? { forma: ganadora[0], pagos: ganadora[1].pagos } : { forma: '99', pagos: [] }
 }

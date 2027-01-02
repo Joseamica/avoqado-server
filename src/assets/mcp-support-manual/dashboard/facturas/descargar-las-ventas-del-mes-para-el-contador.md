@@ -11,7 +11,7 @@ featureCode: CFDI
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: be3c532bd9c5f6f91100674d9c692be758f1234d
+sourceRef: 5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7
 browserTested: 2026-12-31
 keywords:
   - archivo para mi contador

@@ -2248,7 +2248,7 @@
     {
       "id": "accion:nav:MainTab.NOTIFICATIONS.route/marcar-todo-como-leido",
       "tipo": "accion",
-      "nombre": "Marcar todo como leido",
+      "nombre": "Marcar todo como leído",
       "origen": "app/src/main/java/com/avoqado/pos/notifications/presentation/NotificationsScreen.kt:148",
       "quienLaVe": "Todos los que entran, cuando hay avisos sin leer (app/src/main/java/com/avoqado/pos/notifications/presentation/NotificationsScreen.kt:146). Tocar un aviso lo marca leído y lleva a su pestaña o reserva (:242-252).",
       "paginas": ["windows/ayuda/avisos-y-notificaciones"]

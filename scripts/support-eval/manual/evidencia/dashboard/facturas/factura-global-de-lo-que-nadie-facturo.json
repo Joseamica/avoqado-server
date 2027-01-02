@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/facturas/factura-global-de-lo-que-nadie-facturo",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "e2f22a1cf549a3f3ee3f6278a1aeeaa58791690c",
-  "version": "rama feat/global-por-forma-de-pago (hz:eebc2dd4:D2; el panel se publica después del SERVIDOR); lo que empieza con avoqado-server/ es la misma rama del SERVIDOR",
+  "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7",
+  "version": "develop (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -31,55 +31,55 @@
     {
       "paso": 1,
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 680,
+      "linea": 694,
       "cita": "{t('merchants.title')}"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 370,
+      "linea": 376,
       "cita": "\"title\": \"Comercios\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 699,
+      "linea": 713,
       "cita": "{t('merchants.own.badge')}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 418,
+      "linea": 424,
       "cita": "\"badge\": \"Configuración propia\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Cfdi/CfdiConfiguracion.tsx",
-      "linea": 743,
+      "linea": 757,
       "cita": "{t('merchants.includeInGlobal')}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 375,
+      "linea": 381,
       "cita": "\"includeInGlobal\": \"Incluir en global\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 396,
+      "linea": 402,
       "cita": "\"alsoRestNamed\": \"Incluir también las terminales y canales que no has agregado, y los que pongas después. Hoy sin agregar: {{nombres}}.\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 393,
+      "linea": 399,
       "cita": "\"confirm\": \"Sí, que Avoqado la emita\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 404,
+      "linea": 410,
       "cita": "\"badge\": \"Igual que tu negocio\","
     },
     {
@@ -91,19 +91,19 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 414,
+      "linea": 420,
       "cita": "\"includeButton\": \"Incluirlos en la factura global\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Cfdi/components/EmisorFormModal.tsx",
-      "linea": 443,
+      "linea": 446,
       "cita": "<FormLabel>{t('emisorForm.globalDelNegocio')}</FormLabel>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 342,
+      "linea": 348,
       "cita": "\"globalDelNegocio\": \"Incluir en la factura global las terminales y canales que no has agregado\","
     },
     {
@@ -115,7 +115,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 323,
+      "linea": 329,
       "cita": "\"save\": \"Guardar emisor\","
     },
     {
@@ -127,7 +127,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 558,
+      "linea": 565,
       "cita": "\"current\": \"Periodo en curso: {{period}}. Su factura global sale sola cuando termine.\","
     }
   ],
@@ -140,17 +140,17 @@
     {
       "permiso": "cfdi:configure",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 3962
+      "linea": 3964
     },
     {
       "permiso": "cfdi:configure",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 3979
+      "linea": 3981
     },
     {
       "permiso": "cfdi:configure",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4154
+      "linea": 4156
     }
   ],
   "plan": [
@@ -162,17 +162,17 @@
     {
       "featureCode": "CFDI",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 3939
+      "linea": 3941
     },
     {
       "featureCode": "CFDI",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 3948
+      "linea": 3950
     },
     {
       "featureCode": "CFDI",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4153
+      "linea": 4155
     }
   ],
   "sinInternet": [],
@@ -185,12 +185,12 @@
     {
       "ruta": "Antes: el RFC necesita CSD activo (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 292
+      "linea": 298
     },
     {
       "ruta": "Antes: si el contador ya la hace, se declararía dos veces (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 346
+      "linea": 352
     },
     {
       "ruta": "Paso 2: cuándo viene marcada la casilla",
@@ -210,17 +210,17 @@
     {
       "ruta": "Problema: lo cobrado con éstos no entra (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 413
+      "linea": 419
     },
     {
       "ruta": "Problema: texto Falta elegir su RFC (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 405
+      "linea": 411
     },
     {
       "ruta": "Problema: Agregar comercio (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 380
+      "linea": 386
     },
     {
       "ruta": "Problema: un periodo que cerró antes no sale solo",
@@ -235,82 +235,82 @@
     {
       "ruta": "Problema: Periodos de la factura global (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 524
+      "linea": 531
     },
     {
       "ruta": "Problema: Emitir (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 529
+      "linea": 536
     },
     {
       "ruta": "Problema: Sin timbrar (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 526
+      "linea": 533
     },
     {
       "ruta": "Problema: semana que empezó el mes pasado, al prenderla (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 561
+      "linea": 568
     },
     {
       "ruta": "Problema: semana que empezó el mes pasado, ya prendida (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 562
+      "linea": 569
     },
     {
       "ruta": "Problema: Ver cuáles (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 485
+      "linea": 491
     },
     {
       "ruta": "Problema: lo cobrado fuera de la terminal (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 334
+      "linea": 340
     },
     {
       "ruta": "Problema: Facturar ventas en efectivo (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 325
+      "linea": 331
     },
     {
       "ruta": "Problema: apagarla del todo, casilla al sacar un comercio (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 435
+      "linea": 441
     },
     {
       "ruta": "Problema: lo cobrado fuera de la terminal se apaga aparte (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 436
+      "linea": 442
     },
     {
       "ruta": "Problema: facturar una venta que ya iba en la global (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 167
+      "linea": 172
     },
     {
       "ruta": "Problema: plan que no incluye facturación (es)",
       "archivo": "src/locales/es/billing.json",
-      "linea": 372
+      "linea": 374
     },
     {
       "ruta": "Problema: ¿Cómo sale tu factura global? (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 317
+      "linea": 323
     },
     {
       "ruta": "Problema: Una por forma de pago (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 319
+      "linea": 325
     },
     {
       "ruta": "Problema: una venta con dos formas va en la que cubrió más (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 321
+      "linea": 327
     },
     {
       "ruta": "Problema: los periodos que ya empezaron no cambian (es)",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 322
+      "linea": 328
     }
   ],
   "aparato": {
