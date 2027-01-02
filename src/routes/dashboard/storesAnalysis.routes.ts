@@ -20,6 +20,7 @@ import { moduleService, MODULE_CODES } from '../../services/modules/module.servi
 import * as salesGoalService from '../../services/dashboard/commission/sales-goal.service'
 import * as goalResolutionService from '../../services/dashboard/commission/goal-resolution.service'
 import prisma from '../../utils/prismaClient'
+import { puedeLeerLoDeTodaLaOrg } from '@/services/access/duenoDeEstaOrganizacion'
 import { logAction } from '../../services/dashboard/activity-log.service'
 import { resolveStoresAnalysisVenueIds } from '../../services/organization-dashboard/storesAnalysisScope.service'
 import * as supervisorSalesExportService from '../../services/organization-dashboard/supervisorSalesExport.service'
@@ -814,7 +815,6 @@ router.get('/zones', lecturaDeLaCadena, async (req: Request, res: Response, next
 router.get('/team', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
-    const userId = (req as any).authContext?.userId
     const scope = (req.query.scope as string) || 'venue'
     const orgId = await getOrgIdFromVenue(venueId)
 
@@ -826,21 +826,8 @@ router.get('/team', lecturaDeLaCadena, async (req: Request, res: Response, next:
       })
     }
 
-    // Check if the requesting user is an org-level OWNER
-    const staffOrg = await prisma.staffOrganization.findFirst({
-      // 🔴 Membresía ACTIVA: un dueño dado de baja no ve el personal (Codex, 24-sep).
-      where: { staffId: userId, organizationId: orgId, isActive: true },
-      select: { role: true },
-    })
-    const isOrgOwner = staffOrg?.role === 'OWNER'
-
-    // Also check venue-level role (OWNER or SUPERADMIN see all).
-    // 🔴 El rol RESUELTO para ESTE negocio (`req.access`, de verifyAccess), no el del token: con el
-    // token de otra organización, una mesera de aquí veía correos y teléfonos de todo el personal.
-    const venueRole = (req as any).access?.role
-    const isVenueOwner = venueRole === 'OWNER' || venueRole === 'SUPERADMIN'
-
-    const canViewAllOrgStaff = isOrgOwner || isVenueOwner
+    // Correos y teléfonos de TODO el personal: la dueña de la organización, no la de una sucursal (hz:0817eb11:D2).
+    const canViewAllOrgStaff = await puedeLeerLoDeTodaLaOrg((req as any).authContext, orgId)
     const showAllOrgStaff = canViewAllOrgStaff && scope === 'org'
 
     let staffOrgs
@@ -960,6 +947,14 @@ router.post('/admin/reset-password/:userId', whiteLabelAccess, async (req: Reque
         error: 'not_found',
         message: 'No se encontró el negocio de esta sucursal',
       })
+    }
+
+    // La dueña de UNA sucursal, sólo a quien trabaja en ella (hz:0817eb11:D2).
+    if (
+      !(await puedeLeerLoDeTodaLaOrg(authContext, orgId)) &&
+      !(await prisma.staffVenue.findFirst({ where: { staffId: userId, venueId, active: true }, select: { id: true } }))
+    ) {
+      return res.status(403).json({ success: false, error: 'forbidden', message: 'Esa persona no trabaja en esta sucursal.' })
     }
 
     // La bitácora la escribe el servicio (organización y esta sucursal).

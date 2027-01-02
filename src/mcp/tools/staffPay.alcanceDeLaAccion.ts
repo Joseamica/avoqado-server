@@ -49,11 +49,10 @@ export async function nombresDeSedes(organizationId: string, ids: string[]): Pro
 }
 
 /**
- * ¿Es DUEÑO para una acción que abarca `venueIds`? SUPERADMIN; o dueño de la organización activa de la conexión con la regla
- * ÚNICA de la plataforma (`esDuenoDeLaOrganizacion`: `StaffOrganization` OWNER activa, o una sucursal propia OWNER en ella); o
- * —B14-fix ronda 1 (R5), intención del founder «si es owner, que avise»— OWNER activa en TODAS las sedes que la acción abarca, aunque
- * no tenga membresía de la organización (las cuentas viejas sólo de sucursal, como la de Mindform). No basta el `orgRole` del
- * scope. Se lee en cada llamada: al confirmar se revalida.
+ * ¿Es DUEÑO para una acción que abarca `venueIds`? SUPERADMIN; o dueño de la organización activa de la conexión con la regla ÚNICA de la
+ * plataforma (`esDuenoDeLaOrganizacion`: su membresía OWNER vigente); o —B14-fix ronda 1 (R5), intención del founder «si es owner, que
+ * avise»— OWNER activa en TODAS las sedes que la acción abarca, aunque no tenga membresía de la organización (las cuentas viejas sólo de
+ * sucursal). No basta el `orgRole` del scope. Se lee en cada llamada: al confirmar se revalida.
  */
 export async function esDueno(scope: McpScope, venueIds: readonly string[]): Promise<boolean> {
   if (scope.isSuperAdmin === true) return true

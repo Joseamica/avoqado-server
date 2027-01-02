@@ -189,27 +189,15 @@ describe('StaffOrganization Service', () => {
     })
   })
 
-  describe('esDuenoDeLaOrganizacion', () => {
-    const SE_FUE = new Date('2026-12-01T12:00:00Z')
-    // Quien se queda en la primera lectura deja la segunda preparada: sin esto le tocaría a la prueba siguiente.
-    afterEach(() => (prisma.staffVenue.findFirst as jest.Mock).mockReset())
-    it.each([
-      ['dueño de la organización', { isActive: true, role: 'OWNER', leftAt: null }, false, true],
-      ['cuenta vieja: miembro y dueño de una sucursal suya', { isActive: true, role: 'MEMBER', leftAt: null }, true, true],
-      ['miembro sin sucursal propia', { isActive: true, role: 'MEMBER', leftAt: null }, false, false],
-      ['🔴 dueño que ya se fue, con la membresía todavía activa', { isActive: true, role: 'OWNER', leftAt: SE_FUE }, true, false],
-      ['🔴 cuenta vieja que ya se fue', { isActive: true, role: 'MEMBER', leftAt: SE_FUE }, true, false],
-      ['membresía apagada', { isActive: false, role: 'OWNER', leftAt: null }, true, false],
-      ['sin membresía', null, true, false],
-    ])('%s', async (_caso, membresia, tieneSucursalPropia, esperado) => {
-      // Como la base: sólo vienen los campos que se piden.
-      ;(prisma.staffOrganization.findUnique as jest.Mock).mockImplementationOnce(
-        async ({ select }: { select: Record<string, boolean> }) =>
-          membresia && Object.fromEntries(Object.entries(membresia).filter(([campo]) => select[campo])),
-      )
-      ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValueOnce(tieneSucursalPropia ? { id: 'sv-1' } : null)
-      expect(await esDuenoDeLaOrganizacion('staff-1', 'org-1')).toBe(esperado)
+  it('esDuenoDeLaOrganizacion: sólo su membresía OWNER vigente, de una persona activa; ninguna ficha cuenta (hz:0817eb11:D2)', async () => {
+    ;(prisma.staffOrganization.findFirst as jest.Mock).mockResolvedValueOnce({ id: 'so-1' }).mockResolvedValueOnce(null)
+    expect(await esDuenoDeLaOrganizacion('staff-1', 'org-1')).toBe(true)
+    expect(await esDuenoDeLaOrganizacion('staff-1', 'org-2')).toBe(false)
+    expect(prisma.staffOrganization.findFirst).toHaveBeenCalledWith({
+      where: { staffId: 'staff-1', organizationId: 'org-1', role: 'OWNER', isActive: true, leftAt: null, staff: { active: true } },
+      select: { id: true },
     })
+    expect(prisma.staffVenue.findFirst).not.toHaveBeenCalled()
   })
 
   describe('userHasVenueAccess', () => {
@@ -238,11 +226,11 @@ describe('StaffOrganization Service', () => {
       expect(prisma.venue.findUnique).not.toHaveBeenCalled()
     })
 
-    it('grants OWNER access to a venue of an org they belong to', async () => {
+    it('la dueña del negocio entra a todas sus sucursales, tenga la ficha que tenga', async () => {
       ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValueOnce(null)
-      ;(prisma.staffVenue.findMany as jest.Mock).mockResolvedValueOnce([{ role: 'OWNER' }])
+      ;(prisma.staffVenue.findMany as jest.Mock).mockResolvedValueOnce([{ role: 'MANAGER' }])
       ;(prisma.venue.findUnique as jest.Mock).mockResolvedValueOnce({ organizationId: 'org-1' })
-      ;(prisma.staffOrganization.findUnique as jest.Mock).mockResolvedValueOnce({ isActive: true })
+      ;(prisma.staffOrganization.findFirst as jest.Mock).mockResolvedValueOnce({ id: 'so-1' })
 
       const result = await userHasVenueAccess('staff-1', 'venue-other')
 
@@ -253,11 +241,11 @@ describe('StaffOrganization Service', () => {
       })
     })
 
-    it('denies OWNER access to a venue of an org they do NOT belong to', async () => {
+    it('una ficha OWNER en otra sucursal no abre ésta (hz:0817eb11:D2)', async () => {
       ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValueOnce(null)
       ;(prisma.staffVenue.findMany as jest.Mock).mockResolvedValueOnce([{ role: 'OWNER' }])
-      ;(prisma.venue.findUnique as jest.Mock).mockResolvedValueOnce({ organizationId: 'org-foreign' })
-      ;(prisma.staffOrganization.findUnique as jest.Mock).mockResolvedValueOnce(null)
+      ;(prisma.venue.findUnique as jest.Mock).mockResolvedValueOnce({ organizationId: 'org-1' })
+      ;(prisma.staffOrganization.findFirst as jest.Mock).mockResolvedValueOnce(null)
 
       const result = await userHasVenueAccess('staff-1', 'venue-foreign')
 
@@ -267,12 +255,10 @@ describe('StaffOrganization Service', () => {
     it('denies a non-owner, non-superadmin staff without direct membership', async () => {
       ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValueOnce(null)
       ;(prisma.staffVenue.findMany as jest.Mock).mockResolvedValueOnce([{ role: 'ADMIN' }, { role: 'MANAGER' }])
+      ;(prisma.venue.findUnique as jest.Mock).mockResolvedValueOnce({ organizationId: 'org-1' })
+      ;(prisma.staffOrganization.findFirst as jest.Mock).mockResolvedValueOnce(null)
 
-      const result = await userHasVenueAccess('staff-1', 'venue-foreign')
-
-      expect(result).toBe(false)
-      // ADMIN/MANAGER are not OWNER/SUPERADMIN → no org-level fallback.
-      expect(prisma.venue.findUnique).not.toHaveBeenCalled()
+      expect(await userHasVenueAccess('staff-1', 'venue-foreign')).toBe(false)
     })
   })
 })

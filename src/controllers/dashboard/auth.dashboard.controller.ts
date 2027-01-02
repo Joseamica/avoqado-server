@@ -467,10 +467,13 @@ export const getAuthStatus = async (req: Request, res: Response) => {
 
     // Check if user is a SUPERADMIN in any venue
     const isSuperAdmin = staff.venues.some(sv => sv.role === StaffRole.SUPERADMIN)
-    const isOwner = staff.venues.some(sv => sv.role === StaffRole.OWNER)
+    const negociosSuyos = new Set(organizacionesDelDueno(staff.organizations))
+    // En un negocio suyo manda como OWNER aunque su ficha ahí diga menos, igual que `getUserAccess` y `checkPermission` (hz:0817eb11:D2).
+    const puestoEn = (sv: (typeof staff.venues)[number]): StaffRole =>
+      sv.role !== StaffRole.SUPERADMIN && negociosSuyos.has(sv.venue.organizationId) ? StaffRole.OWNER : sv.role
     let allVenues: VenueWithFeatures[] = []
 
-    const roleDisplayNames = await getRoleDisplayNamesForVenues(staff.venues.map(sv => ({ venueId: sv.venue.id, role: sv.role })))
+    const roleDisplayNames = await getRoleDisplayNamesForVenues(staff.venues.map(sv => ({ venueId: sv.venue.id, role: puestoEn(sv) })))
 
     const directVenues: VenueWithFeatures[] = staff.venues.map(sv => ({
       id: sv.venue.id,
@@ -480,8 +483,8 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       currency: sv.venue.currency,
       timezone: zonaValida(sv.venue.timezone), // sin ella todo el panel usaba la hora de CDMX en cualquier sucursal (D4)
       type: sv.venue.type, // Business type for sector-aware UI
-      role: sv.role,
-      roleDisplayName: roleDisplayNames.get(`${sv.venue.id}:${sv.role}`) ?? DEFAULT_ROLE_DISPLAY_NAMES[sv.role as StaffRole],
+      role: puestoEn(sv),
+      roleDisplayName: roleDisplayNames.get(`${sv.venue.id}:${puestoEn(sv)}`) ?? DEFAULT_ROLE_DISPLAY_NAMES[puestoEn(sv)],
       status: sv.venue.status, // Single source of truth
       kycStatus: sv.venue.kycStatus, // Include KYC status
       features: sv.venue.features, // Incluir las features
@@ -618,130 +621,116 @@ export const getAuthStatus = async (req: Request, res: Response) => {
           })
         }
       }
-    } else if (isOwner) {
-      // For OWNER, fetch all venues from organizations where user has OWNER role
-      // This fixes the bug where primary org was used instead of the org where user is OWNER
-      const ownerOrgIds = organizacionesDelDueno(staff.organizations, staff.venues)
+    } else if (negociosSuyos.size > 0 && staff.venues.length > 0) {
+      // Todas las de sus negocios. Sin ninguna ficha es el alta a medias: la decide la rama de abajo.
+      const orgVenues = await prisma.venue.findMany({
+        where: {
+          organizationId: { in: [...negociosSuyos] },
+          // Suspender apaga `active`: sin esto, a su dueño se le desaparece y no puede reactivarla (hz:627e2d60:D8).
+          OR: [{ active: true }, { status: { in: SUSPENDED_VENUE_STATUSES } }],
+        },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          logo: true,
+          currency: true,
+          timezone: true,
+          type: true, // Business type for sector-aware UI terminology
+          status: true, // Single source of truth
+          kycStatus: true, // Include KYC status
+          // Contact & Address fields (needed for TPV purchase wizard pre-fill)
+          address: true,
+          city: true,
+          state: true,
+          zipCode: true,
+          country: true,
+          email: true,
+          phone: true,
+          // Organization info (needed for VenuesSwitcher grouping)
+          organizationId: true,
+          organization: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+          features: {
+            select: {
+              active: true,
+              feature: {
+                select: {
+                  code: true,
+                  name: true,
+                },
+              },
+            },
+          },
+          // Include modules for module-based access control (e.g., SERIALIZED_INVENTORY)
+          venueModules: {
+            select: {
+              enabled: true,
+              config: true,
+              module: {
+                select: {
+                  code: true,
+                  name: true,
+                },
+              },
+            },
+          },
+          settings: {
+            select: {
+              enableShifts: true,
+              hiddenSidebarItems: true,
+              attendanceEnabled: true, // el sidebar y la pantalla de asistencia lo necesitan para VER que está apagado
+              rotatingShiftsEnabled: true,
+              attendanceGraceMinutes: true,
+              requireClockInPhoto: true, // «Foto de entrada»: Asistencia marca «Sin foto» cuando la pide
+            },
+          },
+        },
+      })
 
-      if (ownerOrgIds.length === 0) {
-        // Ni membresía OWNER ni ficha OWNER con membresía activa: la organización de su primera ficha OWNER.
-        const ownerVenue = staff.venues.find(sv => sv.role === StaffRole.OWNER)
-        if (ownerVenue?.venue.organizationId) {
-          ownerOrgIds.push(ownerVenue.venue.organizationId)
+      allVenues = orgVenues.map(venue => ({
+        id: venue.id,
+        name: venue.name,
+        slug: venue.slug,
+        logo: venue.logo,
+        currency: venue.currency,
+        timezone: zonaValida(venue.timezone),
+        type: venue.type, // Business type for sector-aware UI
+        status: venue.status, // Single source of truth
+        kycStatus: venue.kycStatus, // Include KYC status
+        features: venue.features,
+        modules: venue.venueModules, // Include modules
+        // Contact & Address fields (needed for TPV purchase wizard pre-fill)
+        address: venue.address,
+        city: venue.city,
+        state: venue.state,
+        zipCode: venue.zipCode,
+        country: venue.country,
+        email: venue.email,
+        phone: venue.phone,
+        // Organization info (needed for VenuesSwitcher grouping)
+        organizationId: venue.organizationId,
+        organization: venue.organization,
+        settings: venue.settings,
+      }))
+
+      // Add all organization venues to user's venues array (if not already there)
+      // with OWNER role
+      for (const venue of allVenues) {
+        if (!directVenueIds.has(venue.id)) {
+          directVenues.push({
+            ...venue,
+            role: StaffRole.OWNER,
+            roleDisplayName: DEFAULT_ROLE_DISPLAY_NAMES[StaffRole.OWNER],
+          })
         }
       }
-
-      if (ownerOrgIds.length === 0) {
-        // No owner orgs found, just use direct venues
-        allVenues = directVenues
-      } else {
-        const orgVenues = await prisma.venue.findMany({
-          where: {
-            organizationId: { in: ownerOrgIds },
-            // Suspender apaga `active`: sin esto, a su dueño se le desaparece y no puede reactivarla (hz:627e2d60:D8).
-            OR: [{ active: true }, { status: { in: SUSPENDED_VENUE_STATUSES } }],
-          },
-          select: {
-            id: true,
-            name: true,
-            slug: true,
-            logo: true,
-            currency: true,
-            timezone: true,
-            type: true, // Business type for sector-aware UI terminology
-            status: true, // Single source of truth
-            kycStatus: true, // Include KYC status
-            // Contact & Address fields (needed for TPV purchase wizard pre-fill)
-            address: true,
-            city: true,
-            state: true,
-            zipCode: true,
-            country: true,
-            email: true,
-            phone: true,
-            // Organization info (needed for VenuesSwitcher grouping)
-            organizationId: true,
-            organization: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
-            features: {
-              select: {
-                active: true,
-                feature: {
-                  select: {
-                    code: true,
-                    name: true,
-                  },
-                },
-              },
-            },
-            // Include modules for module-based access control (e.g., SERIALIZED_INVENTORY)
-            venueModules: {
-              select: {
-                enabled: true,
-                config: true,
-                module: {
-                  select: {
-                    code: true,
-                    name: true,
-                  },
-                },
-              },
-            },
-            settings: {
-              select: {
-                enableShifts: true,
-                hiddenSidebarItems: true,
-                attendanceEnabled: true, // el sidebar y la pantalla de asistencia lo necesitan para VER que está apagado
-                rotatingShiftsEnabled: true,
-                attendanceGraceMinutes: true,
-                requireClockInPhoto: true, // «Foto de entrada»: Asistencia marca «Sin foto» cuando la pide
-              },
-            },
-          },
-        })
-
-        allVenues = orgVenues.map(venue => ({
-          id: venue.id,
-          name: venue.name,
-          slug: venue.slug,
-          logo: venue.logo,
-          currency: venue.currency,
-          timezone: zonaValida(venue.timezone),
-          type: venue.type, // Business type for sector-aware UI
-          status: venue.status, // Single source of truth
-          kycStatus: venue.kycStatus, // Include KYC status
-          features: venue.features,
-          modules: venue.venueModules, // Include modules
-          // Contact & Address fields (needed for TPV purchase wizard pre-fill)
-          address: venue.address,
-          city: venue.city,
-          state: venue.state,
-          zipCode: venue.zipCode,
-          country: venue.country,
-          email: venue.email,
-          phone: venue.phone,
-          // Organization info (needed for VenuesSwitcher grouping)
-          organizationId: venue.organizationId,
-          organization: venue.organization,
-          settings: venue.settings,
-        }))
-
-        // Add all organization venues to user's venues array (if not already there)
-        // with OWNER role
-        for (const venue of allVenues) {
-          if (!directVenueIds.has(venue.id)) {
-            directVenues.push({
-              ...venue,
-              role: StaffRole.OWNER,
-              roleDisplayName: DEFAULT_ROLE_DISPLAY_NAMES[StaffRole.OWNER],
-            })
-          }
-        }
-      } // Close the else block for ownerOrgIds.length > 0
+    } else if (directVenues.some(v => v.role === StaffRole.OWNER)) {
+      allVenues = directVenues
     }
 
     // Enrich venues with org-level inherited modules (e.g., WHITE_LABEL_DASHBOARD at org level)
@@ -752,7 +741,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     let highestRole = staff.venues.length > 0 ? staff.venues[0].role : null
     if (isSuperAdmin) {
       highestRole = StaffRole.SUPERADMIN
-    } else if (staff.venues.some(sv => sv.role === StaffRole.OWNER)) {
+    } else if (directVenues.some(v => v.role === StaffRole.OWNER)) {
       highestRole = StaffRole.OWNER
     } else if (staff.venues.length === 0) {
       // Check if staff is primary OWNER during onboarding (Stripe/Shopify pattern)
@@ -884,13 +873,11 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     // Las que ve juntas sin ser su dueño, con las mismas tres formas. Lo que falta revisar lo revisa `zonaDeLaSesion`, igual que la ruta.
     let zonePanel: { venues: number } | null | undefined
     if (!isSuperAdmin && esSesionDelPanel(sesion)) {
-      const negociosSuyos = new Set(organizacionesDelDueno(staff.organizations, staff.venues))
-      const esSuya = (v: VenueWithFeatures) =>
-        (directVenueIds.has(v.id) && v.role === StaffRole.OWNER) || negociosSuyos.has(v.organizationId!)
+      const esSuya = (v: VenueWithFeatures) => v.role === StaffRole.OWNER
       const candidatas = enrichedVenues
         .filter(v => directVenueIds.has(v.id) && !esSuya(v) && !conMarcaBlanca(v) && veReportes.has(v.id))
         .map(v => v.id)
-      const propias = isOwner ? enrichedVenues.filter(esSuya) : []
+      const propias = enrichedVenues.filter(esSuya)
       // Casi todos trabajan en una sola sucursal: a ésos no les cuesta ninguna consulta.
       // Con marca blanca en lo suyo no se ofrece: el panel regresa a ese dueño a su sucursal.
       if (candidatas.length > 0 && candidatas.length + propias.length >= 2 && !propias.some(conMarcaBlanca)) {

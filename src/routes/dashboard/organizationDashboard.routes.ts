@@ -6,8 +6,11 @@
 import { Router, Request, Response, NextFunction } from 'express'
 import { StaffRole } from '@prisma/client'
 import { esSuperadminDeLaSesion, esSuperadminReal } from '@/services/access/rolVigente'
-import { esDuenoDeEstaOrganizacionOSuperadmin, esSesionDelPanel } from '@/services/access/duenoDeEstaOrganizacion'
-import { esDuenoDeLaOrganizacion } from '@/services/staffOrganization.service'
+import {
+  esDuenoDeEstaOrganizacionOSuperadmin,
+  esDuenoDeLaOrgEnSuSesion,
+  puedeLeerLoDeTodaLaOrg,
+} from '@/services/access/duenoDeEstaOrganizacion'
 import { esSupervisorOMasDeLaOrganizacion, MENSAJE_SE_REQUIERE_SUPERVISOR } from '@/services/access/supervisorDeLaOrganizacion'
 import { z } from 'zod'
 import { authenticateTokenMiddleware } from '../../middlewares/authenticateToken.middleware'
@@ -94,11 +97,7 @@ export async function checkOrgAccess(req: Request, res: Response, next: NextFunc
           })))
         : null
     if (!membresia) {
-      if (esSesionDelPanel(authContext)) {
-        // `esDuenoDeLaOrganizacion` no mira si la PERSONA sigue activa: se pide aquí, como en las dos consultas de arriba.
-        const persona = await prisma.staff.findUnique({ where: { id: userId }, select: { active: true } })
-        if (persona?.active && (await esDuenoDeLaOrganizacion(userId, requestedOrgId))) return next()
-      }
+      if (await esDuenoDeLaOrgEnSuSesion(authContext, requestedOrgId)) return next()
       return res.status(403).json({
         success: false,
         error: 'access_denied',
@@ -170,35 +169,10 @@ async function requireOrgManager(req: Request, res: Response, next: NextFunction
 }
 
 /**
- * ¿Puede esta sesión leer lo de TODA la organización? (bitácora: hz:7dcf398f:D1; ventas, cierre, comercios, terminales…:
- * hz:b18b3ed3:D1). Con `checkOrgAccess` solo, una cajera de UNA sucursal leía por la API lo de TODAS las sucursales.
- *
- * - «Ver como»: cuenta lo que vería la persona o el puesto simulado, nunca quién opera, y sólo si quien opera sigue
- *   siendo superadmin en la base (modo persona: esa persona es dueña; modo puesto: el puesto es OWNER en la org del token).
- * - Fuera de «Ver como», sólo desde el propio panel: una sesión de aparato abierta por PIN (TPV, POS) o la de la ayuda
- *   por WhatsApp es de UNA sucursal (`esSesionDelPanel`), aunque la cuenta tenga otro puesto en otro lado. Y ahí:
- *   - superadmin de verdad (en la base, aunque su token diga otro puesto);
- *   - el dueño, con la regla con la que ya hereda OWNER en cada sucursal de su organización (`esDuenoDeLaOrganizacion`:
- *     fila OWNER de la org, o la cuenta vieja que es miembro y OWNER de una sucursal suya), así que no le abre nada que
- *     no viera sucursal por sucursal.
- *
- * Es quien abre esas pantallas en el DASHBOARD (`OwnerProtectedRoute`). A propósito más amplia que `requireOrgOwner`:
- * ésa deja fuera a la cuenta vieja, que hoy sí las usa. Las de «Auditoría de promotores» las abre también el gerente:
- * llevan `requireOrgManager` y el módulo, porque sin él el gerente de UNA sucursal leería las demás. Una GET nueva lleva
- * su puerta: lo vigila `lecturasDeLaOrganizacion.routes.test.ts`.
+ * Las lecturas de TODA la organización (`puedeLeerLoDeTodaLaOrg`): con `checkOrgAccess` solo, una cajera de UNA sucursal leía por la API lo
+ * de TODAS. Las de «Auditoría de promotores» las abre también el gerente: llevan `requireOrgManager` y el módulo, porque sin él el gerente
+ * de UNA sucursal leería las demás. Una GET nueva lleva su puerta: lo vigila `lecturasDeLaOrganizacion.routes.test.ts`.
  */
-async function puedeLeerLoDeTodaLaOrg(sesion: any, orgId: string): Promise<boolean> {
-  if (!sesion?.userId || !orgId) return false
-  if (sesion.isImpersonating) {
-    if (!(await esSuperadminReal(sesion.realUserId ?? sesion.userId))) return false
-    if (sesion.impersonation?.mode === 'role') return sesion.role === 'OWNER' && sesion.orgId === orgId
-    return esDuenoDeLaOrganizacion(sesion.userId, orgId)
-  }
-  if (!esSesionDelPanel(sesion)) return false
-  if (await esSuperadminReal(sesion.userId)) return true
-  return esDuenoDeLaOrganizacion(sesion.userId, orgId)
-}
-
 async function requireDuenoDeLaOrganizacion(req: Request, res: Response, next: NextFunction) {
   try {
     if (await puedeLeerLoDeTodaLaOrg((req as any).authContext, req.params.orgId)) return next()

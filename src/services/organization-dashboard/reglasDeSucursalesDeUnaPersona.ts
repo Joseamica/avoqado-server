@@ -19,6 +19,8 @@
  *      de cada quien, como en `checkPermission`: el ADMIN de la org con ficha de gerente en B es gerente en B — 403;
  *   4. nadie se quita su último acceso — 409;
  *   5. nadie se da sucursales a sí mismo, salvo el dueño de la org — 403;
+ *   5b. a una dueña de la org no se le quita ninguna: entra a todas aunque no tenga ficha, así que quitársela no le quitaba nada
+ *      (hz:0817eb11:D2). Primero se le cambia el puesto — 409. Ella misma sí puede: sabe que sigue entrando;
  *   6. no se le devuelven sucursales a quien está dado de baja (`Staff.active=false`); quitárselas sí — 409.
  */
 import prisma from '../../utils/prismaClient'
@@ -34,6 +36,9 @@ const rechazo = (status: RechazoDeSucursales['status'], error: string, message: 
   status,
   body: { success: false, error, message },
 })
+
+/** Mientras sea Propietario del negocio entra a todas sus sucursales: quitarle o apagarle una no le quita nada (hz:0817eb11:D2). */
+export const MENSAJE_ES_DUENA = 'Es Propietario del negocio y entra a todas sus sucursales. Primero cámbiale el puesto.'
 
 const nivelEnLaOrg = (rolDeOrg?: string | null) =>
   rolDeOrg === 'OWNER' ? ROLE_HIERARCHY.OWNER : rolDeOrg === 'ADMIN' ? ROLE_HIERARCHY.ADMIN : 0
@@ -117,6 +122,10 @@ export async function revisarCambioDeSucursales(p: {
     if (agrega && !actorEsDuenoDeLaOrg) {
       return rechazo(403, 'self_assignment', 'No puedes darte acceso a otras sucursales: pídeselo al dueño del negocio.')
     }
+  }
+
+  if (staffId !== sesion.userId && membresiaDelObjetivo.role === 'OWNER' && [...activas].some(id => !p.sucursalesPedidas.includes(id))) {
+    return rechazo(409, 'org_owner', MENSAJE_ES_DUENA)
   }
 
   if (!persona.active && agrega) {

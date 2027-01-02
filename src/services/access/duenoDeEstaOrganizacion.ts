@@ -1,18 +1,13 @@
 /**
- * La regla de `requireOrgOwner`, en un solo lugar: un superadmin de verdad, o una fila ACTIVA de
- * `StaffOrganization` con rol OWNER de ESTA organización, de una persona activa.
- *
- * A propósito más estrecha que `esDuenoDeLaOrganizacion` (que también acepta ser OWNER de una
- * sucursal): la usan las operaciones de organización que mueven dinero o destruyen (migrar una
- * terminal, cambiarle el comercio, borrarla de fábrica). Y a propósito independiente del rol que la
- * persona tenga en una sucursal: un dueño de la org que además es ADMIN en una tienda sigue siendo
- * el dueño.
+ * La regla de `requireOrgOwner`, en un solo lugar: un superadmin de verdad, o la dueña de ESTA organización
+ * (`esDuenoDeLaOrganizacion`). La usan las operaciones de organización que mueven dinero o destruyen (migrar una
+ * terminal, cambiarle el comercio, borrarla de fábrica).
  *
  * Vive en su propio módulo (y no en `rolVigente`) porque varias pruebas simulan `rolVigente` entero:
  * así esas pruebas siguen ejercitando esta regla real con su `esSuperadminDeLaSesion` simulado.
  */
-import prisma from '../../utils/prismaClient'
-import { esSuperadminDeLaSesion } from './rolVigente'
+import { esSuperadminDeLaSesion, esSuperadminReal } from './rolVigente'
+import { esDuenoDeLaOrganizacion } from '../staffOrganization.service'
 import { ForbiddenError } from '../../errors/AppError'
 import { esSucursalReal } from '../../utils/sucursalDelToken'
 
@@ -22,7 +17,7 @@ export async function esDuenoDeEstaOrganizacionOSuperadmin(
 ): Promise<boolean> {
   if (await esSuperadminDeLaSesion(sesion)) return true
   if (!sesion?.userId || !organizationId) return false
-  return tieneFilaDeDueno(sesion.userId, organizationId)
+  return esDuenoDeLaOrganizacion(sesion.userId, organizationId)
 }
 
 /**
@@ -33,7 +28,35 @@ export async function esDuenoDeEstaOrganizacionOSuperadmin(
  */
 export async function esDuenoDeLaOrgEnSuSesion(sesion: SesionDelPanel | undefined | null, organizationId: string): Promise<boolean> {
   if (!sesion?.userId || !organizationId || !esSesionDelPanel(sesion)) return false
-  return tieneFilaDeDueno(sesion.userId, organizationId)
+  return esDuenoDeLaOrganizacion(sesion.userId, organizationId)
+}
+
+/**
+ * ¿Puede esta sesión LEER lo de TODA la organización? Pantallas del negocio, sus ajustes, su Excel de inventario, la bitácora
+ * (hz:7dcf398f:D1), ventas, cierre, comercios y terminales (hz:b18b3ed3:D1).
+ *
+ * - «Ver como»: cuenta lo que vería la persona o el puesto simulado, nunca quién opera, y sólo si quien opera sigue
+ *   siendo superadmin en la base (modo persona: esa persona es dueña; modo puesto: el puesto es OWNER en la org del token).
+ * - Fuera de «Ver como», sólo desde el propio panel: una sesión de aparato abierta por PIN (TPV, POS) o la de la ayuda
+ *   por WhatsApp es de UNA sucursal, aunque la cuenta tenga otro puesto en otro lado. Ahí pasan el superadmin de verdad (en la
+ *   base, aunque su token diga otro puesto) y la dueña de la organización.
+ */
+export async function puedeLeerLoDeTodaLaOrg(
+  sesion:
+    | (SesionDelPanel & { orgId?: string; role?: string; realUserId?: string; impersonation?: { mode?: string } | null })
+    | undefined
+    | null,
+  orgId: string,
+): Promise<boolean> {
+  if (!sesion?.userId || !orgId) return false
+  if (sesion.isImpersonating) {
+    if (!(await esSuperadminReal(sesion.realUserId ?? sesion.userId))) return false
+    if (sesion.impersonation?.mode === 'role') return sesion.role === 'OWNER' && sesion.orgId === orgId
+    return esDuenoDeLaOrganizacion(sesion.userId, orgId)
+  }
+  if (!esSesionDelPanel(sesion)) return false
+  if (await esSuperadminReal(sesion.userId)) return true
+  return esDuenoDeLaOrganizacion(sesion.userId, orgId)
 }
 
 /** Lo que el respaldo necesita de la sesión: quién es y desde dónde entró. */
@@ -73,12 +96,4 @@ export function exigirSesionDePersona(sesion: SesionDelPanel | undefined | null)
   if (sesion?.terminalSerialNumber || sesion?.origen || sesion?.venueId === 'support-personal') {
     throw new ForbiddenError('Esto sólo se puede hacer desde el panel de Avoqado, no desde un aparato', 'PANEL_SESSION_REQUIRED')
   }
-}
-
-async function tieneFilaDeDueno(staffId: string, organizationId: string): Promise<boolean> {
-  const fila = await prisma.staffOrganization.findFirst({
-    where: { staffId, organizationId, isActive: true, role: 'OWNER', staff: { active: true } },
-    select: { id: true },
-  })
-  return !!fila
 }

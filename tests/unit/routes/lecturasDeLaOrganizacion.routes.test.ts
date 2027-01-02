@@ -41,12 +41,12 @@ const SUCURSAL: Record<string, { org: string; role: string }> = {
   contador: { org: ORG, role: 'VIEWER' },
   gerente: { org: ORG, role: 'MANAGER' },
   admin: { org: ORG, role: 'ADMIN' },
-  'duena-vieja': { org: ORG, role: 'OWNER' }, // cuenta vieja: dueña de su sucursal, miembro de la org
+  'duena-de-una': { org: ORG, role: 'OWNER' }, // dueña de UNA sucursal, miembro de la org
   'gerente-de-otra': { org: 'org-b', role: 'MANAGER' },
   super: { org: 'plataforma', role: 'SUPERADMIN' },
 }
 const ORGANIZACION: Record<string, string> = {
-  ...Object.fromEntries(['cajera', 'mesero', 'hostess', 'contador', 'gerente', 'admin', 'duena-vieja'].map(quien => [quien, 'MEMBER'])),
+  ...Object.fromEntries(['cajera', 'mesero', 'hostess', 'contador', 'gerente', 'admin', 'duena-de-una'].map(quien => [quien, 'MEMBER'])),
   dueno: 'OWNER', // sólo tiene la ficha de la organización
 }
 const caeEn = (filtro: any, rol: string) => filtro === undefined || filtro === rol || !!filtro?.in?.includes(rol)
@@ -160,7 +160,7 @@ describe('guardia: ninguna lectura de toda la organización queda abierta a cual
 })
 
 describe.each(DEL_DUENO)('GET %s · sólo el dueño', ruta => {
-  it.each(['cajera', 'hostess', 'contador', 'gerente', 'admin'])('🔴 %s → 403 en español', async quien => {
+  it.each(['cajera', 'hostess', 'contador', 'gerente', 'admin', 'duena-de-una'])('🔴 %s → 403 en español', async quien => {
     const res = await pedir(ruta, sesion(quien))
     expect([res.status, res.body.error]).toEqual([403, 'owner_required'])
     expect(res.body.message).toBe('Sólo el dueño del negocio puede ver esta información.')
@@ -169,7 +169,6 @@ describe.each(DEL_DUENO)('GET %s · sólo el dueño', ruta => {
 
   it.each([
     ['el dueño de la organización', sesion('dueno')],
-    ['la dueña de cuenta vieja', sesion('duena-vieja')],
     ['el superadmin', sesion('super')],
     ['el superadmin en «Ver como» dueño', verComo('OWNER')],
   ])('%s la lee igual que antes', async (_quien, como) => {
@@ -191,7 +190,7 @@ describe.each(DE_PROMOTORES)('GET %s · gerente o más, con inventario serializa
     ['el gerente', sesion('gerente')],
     ['el administrador', sesion('admin')],
     ['el dueño de la organización', sesion('dueno')],
-    ['la dueña de cuenta vieja', sesion('duena-vieja')],
+    ['la dueña de una sucursal, como gerente o más', sesion('duena-de-una')],
     ['el superadmin', sesion('super')],
     ['el superadmin en «Ver como» gerente', verComo('MANAGER')],
     ['el superadmin en «Ver como» dueño', verComo('OWNER')],

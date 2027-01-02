@@ -1138,11 +1138,12 @@ describe('PUT org-tpv-defaults — sólo el dueño de la organización (las dos 
     it.each([
       ['GET', ''],
       ['GET', '/stats'],
-    ])('regresión: leer (%s%s) sigue abierto al dueño de una sucursal', async (_m, sufijo) => {
+    ])('leer (%s%s): la dueña de una sucursal, sólo por la puerta de SU sucursal (hz:0817eb11:D2)', async (_m, sufijo) => {
       const res = await request(makeApp()).get(`${ruta}${sufijo}`).set(como('dueno-suc'))
+      const suya = ruta.startsWith(BASE)
 
-      expect(res.status).toBe(200)
-      expect(sufijo ? contar : leer).toHaveBeenCalledWith(ORG)
+      expect(res.status).toBe(suya ? 200 : 403)
+      expect(sufijo ? contar : leer).toHaveBeenCalledTimes(suya ? 1 : 0)
     })
   })
 
@@ -1158,7 +1159,7 @@ describe('PUT org-tpv-defaults — sólo el dueño de la organización (las dos 
 
     expect(prismaMock.staffOrganization.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { staffId: 'dueno-suc', organizationId: ORG, isActive: true, role: 'OWNER', staff: { active: true } },
+        where: { staffId: 'dueno-suc', organizationId: ORG, role: 'OWNER', isActive: true, leftAt: null, staff: { active: true } },
       }),
     )
   })
@@ -1236,12 +1237,12 @@ describe('PUT/DELETE org-attendance-config — sólo el dueño de la organizaci�
   })
 
   it.each([
-    ['la puerta de la sucursal', `${BASE}/org-attendance-config`],
-    ['la puerta de la organización', `${ORG_BASE}/org-attendance-config`],
-  ])('regresión: leer por %s sigue abierto al dueño de una sucursal', async (_l, ruta) => {
+    ['la puerta de la sucursal', `${BASE}/org-attendance-config`, 200],
+    ['la puerta de la organización', `${ORG_BASE}/org-attendance-config`, 403],
+  ])('leer por %s, la dueña de una sucursal: sólo por la de SU sucursal (hz:0817eb11:D2)', async (_l, ruta, esperado) => {
     const res = await request(makeApp()).get(ruta).set(como('dueno-suc'))
 
-    expect(res.status).toBe(200)
-    expect(leer).toHaveBeenCalledWith(ORG)
+    expect(res.status).toBe(esperado)
+    expect(leer).toHaveBeenCalledTimes(esperado === 200 ? 1 : 0)
   })
 })

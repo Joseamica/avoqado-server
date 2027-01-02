@@ -82,11 +82,13 @@ const persona = (
   sucursales: SucursalDelPanel[],
   esDuenoDeTodas = true,
   puede: Destinatario['puede'] = () => true,
+  esSuNegocio = esDuenoDeTodas && new Set(sucursales.map(s => s.organizationId)).size === 1,
 ): Destinatario => ({
   staffId,
   email: `${staffId}@correo-de-prueba.mx`,
   sucursales,
   esDuenoDeTodas,
+  esSuNegocio,
   puede,
   permisosSinLeer: false,
 })
@@ -207,11 +209,12 @@ describe('un correo por persona', () => {
   })
 
   it.each([
-    ['dueña de todas, de un negocio', [sucursal(1), sucursal(2)], true, '/organizations/org-1'],
-    ['dueña de todas, de dos negocios', [sucursal(1), sucursal(2, 'org-2')], true, '/my-businesses'],
-    ['administra alguna', [sucursal(1), sucursal(2)], false, '/'],
-  ])('el botón lleva a donde esa persona puede entrar: %s', async (_n, suyas, esDuenoDeTodas, ruta) => {
-    await correr([persona('ana', suyas, esDuenoDeTodas)])
+    ['dueña de todas, de un negocio', [sucursal(1), sucursal(2)], true, true, '/organizations/org-1'],
+    ['dueña de dos sucursales de un negocio ajeno (hz:0817eb11:D2)', [sucursal(1), sucursal(2)], true, false, '/my-businesses'],
+    ['dueña de todas, de dos negocios', [sucursal(1), sucursal(2, 'org-2')], true, false, '/my-businesses'],
+    ['administra alguna', [sucursal(1), sucursal(2)], false, false, '/'],
+  ])('el botón lleva a donde esa persona puede entrar: %s', async (_n, suyas, esDuenoDeTodas, esSuNegocio, ruta) => {
+    await correr([persona('ana', suyas, esDuenoDeTodas, undefined, esSuNegocio)])
     expect(correos()[0].text).toContain(`Ver mis negocios: ${FRONTEND_URL}${ruta}\n`)
   })
 
