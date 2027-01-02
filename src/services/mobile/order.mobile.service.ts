@@ -269,6 +269,7 @@ import {
   membresiasVivasEnTx,
   reclamarPinDeCuentaEnTx,
   type AutorizacionAtada,
+  type ReclamoDelPinDeCuenta,
   type ValorDelPin,
 } from './permission-override.mobile.service'
 import { llaveDeLaCuentaConSaldo } from './llaveDeLaCuentaConSaldo'
