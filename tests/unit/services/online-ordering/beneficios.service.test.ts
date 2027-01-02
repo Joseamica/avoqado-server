@@ -590,7 +590,9 @@ describe('ofertaDeBeneficios — lectura pura', () => {
   it('el campo de cupón sólo si el negocio tiene un cupón vigente que la tienda puede aplicar', async () => {
     expect((await ofertaDeBeneficios('v1', 'c1')).cupon).toBe(true)
     const where = prismaMock.couponCode.findFirst.mock.calls[0][0]!.where as any
-    expect(where).toMatchObject({ active: true, discount: { venueId: 'v1', active: true, scope: 'ORDER', requiresApproval: false } })
+    // hz:2d85d6fc:D22: el de un grupo de clientes también se teclea aquí.
+    const scope = { in: ['ORDER', 'CUSTOMER_GROUP'] }
+    expect(where).toMatchObject({ active: true, discount: { venueId: 'v1', active: true, scope, requiresApproval: false } })
     prismaMock.couponCode.findFirst.mockResolvedValue(null)
     expect((await ofertaDeBeneficios('v1', 'c1')).cupon).toBe(false)
   })

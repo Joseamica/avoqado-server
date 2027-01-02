@@ -1179,8 +1179,9 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
         servedBy: {
           select: { firstName: true, lastName: true },
         },
+        // Un combo cuenta como un producto, igual que en el detalle y en el carrito (hz:2d85d6fc:D24).
         _count: {
-          select: { items: true },
+          select: { items: { where: { orderPromotionId: null } }, promotions: { where: { items: { some: {} } } } },
         },
         // hz:15ec4b14:D20: de quién es la cuenta, como en «Cuentas por cobrar» de la terminal. Sólo el nombre.
         customer: { select: { firstName: true, lastName: true } },
@@ -1236,7 +1237,7 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
       taxAmount: Number(order.taxAmount),
       discountAmount: Number(order.discountAmount),
       total: Number(order.total),
-      itemCount: order._count.items,
+      itemCount: order._count.items + order._count.promotions,
       staffName: order.servedBy ? `${order.servedBy.firstName} ${order.servedBy.lastName}`.trim() : null,
       customerName:
         order.customerName?.trim() || nombreDeLaClienta(order.customer) || nombreDeLaClienta(order.orderCustomers?.[0]?.customer),
@@ -5676,9 +5677,10 @@ export async function removeOrderDiscountInTransaction(
  * premio de referidos y su cupón dado sin código (`descuentoDeOtraClientaWhere`, leído con el catálogo de hoy, como decidiría la caja
  * ahora) y sus canjes de puntos y de sellos (vuelven a ella). Lo de una acompañante se queda: sigue en la cuenta (Codex D1 r3 #2 y #3).
  * Cada fila sale por `removeOrderDiscountInTransaction` (devuelve su uso marcado, sus puntos o su premio y su impuesto, y recalcula). Lo
- * demás se queda, también lo que entró con su código. Con un pago recibido la cuenta ya no cambia sus descuentos (D1 «como Square»): si
- * lleva algo de la que sale, el cambio se rechaza. Una venta cerrada o cobrada es historia: no se toca (su cambio de dueña ya lo decide
- * `asegurarCambioDeClienteBajoCandado`). Se llama bajo el candado de la cuenta; un rechazo deshace también el cambio de titular.
+ * demás se queda, también lo que entró con su código, salvo el de un grupo que no es el de quien llega (hz:2d85d6fc:D22). Con un pago
+ * recibido la cuenta ya no cambia sus descuentos (D1 «como Square»): si lleva algo de la que sale, el cambio se rechaza. Una venta cerrada
+ * o cobrada es historia: no se toca (su cambio de dueña ya lo decide `asegurarCambioDeClienteBajoCandado`). Se llama bajo el candado de la
+ * cuenta; un rechazo deshace también el cambio de titular.
  * Devuelve lo quitado para el aviso y la bitácora, después del commit.
  */
 export async function quitarDescuentosDeOtraClientaEnTx(
@@ -5715,7 +5717,7 @@ async function descuentosDeOtraClientaPorQuitar(
   clienteAnterior: string | null,
   clienteNuevo: string | null,
 ): Promise<Array<{ id: string; discountId: string | null; name: string }>> {
-  if (!clienteAnterior || clienteAnterior === clienteNuevo) return []
+  if (clienteAnterior === clienteNuevo) return []
   const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true, paymentStatus: true } })
   if (!order || ['COMPLETED', 'CANCELLED', 'DELETED'].includes(order.status) || ['PAID', 'REFUNDED'].includes(order.paymentStatus))
     return []
@@ -5723,20 +5725,25 @@ async function descuentosDeOtraClientaPorQuitar(
   // titular de la cuenta, `applyOrderDiscountInTransaction`), así que las acompañantes no cuentan (Codex r5 #2 y r6 #1). Una promoción con
   // código que no está asignada a nadie (la de grupo de la tienda) no es de la clienta y se queda (Codex r5 #1). Lo que queda fuera
   // (asignación borrada con la cuenta abierta, promoción de grupo también asignada a la que sale) está en huecos extremadamente raros.
+  const grupoNuevo = await grupoDelCliente(tx, venueId, clienteNuevo)
+  const deLaQueSale = (customerId: string): Prisma.OrderDiscountWhereInput[] => [
+    {
+      couponCodeId: null,
+      loyaltyTransactionId: null,
+      isManual: false,
+      discount: { AND: [descuentoDeOtraClientaWhere(venueId, clienteNuevo), { customerDiscounts: { some: { customerId } } }] },
+    },
+    { loyaltyTransaction: { is: { customerId } } },
+  ]
   const [directas, sellos] = await Promise.all([
     tx.orderDiscount.findMany({
       where: {
         orderId,
         OR: [
-          {
-            couponCodeId: null,
-            loyaltyTransactionId: null,
-            isManual: false,
-            discount: {
-              AND: [descuentoDeOtraClientaWhere(venueId, clienteNuevo), { customerDiscounts: { some: { customerId: clienteAnterior } } }],
-            },
-          },
-          { loyaltyTransaction: { is: { customerId: clienteAnterior } } },
+          ...(clienteAnterior === null ? [] : deLaQueSale(clienteAnterior)),
+          // hz:2d85d6fc:D22: y el código de un grupo que no es el de quien llega (con `null`, el de cualquiera). También si no había cliente:
+          // una cuenta separada nace sin él y con su parte del cupón.
+          { couponCodeId: { not: null }, discount: { scope: 'CUSTOMER_GROUP', customerGroupId: { not: grupoNuevo } } },
         ],
       },
       select: { id: true },

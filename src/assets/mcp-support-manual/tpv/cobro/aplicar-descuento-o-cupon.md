@@ -16,6 +16,7 @@ keywords:
   - descuento manual
   - aplicar cupón en la terminal
   - código de cupón
+  - cupón de un grupo de clientes
   - quitar descuento
   - sin permiso para descuento
   - sin permiso para cupón
@@ -49,6 +50,7 @@ Es en *Cobrar*, con productos en el carrito. El descuento escrito a mano viene e
 - Si al tocar *Descuento* o *Cupón* sale «Agrega items al carrito primero» (o «El carrito está vacío»), agrega productos primero.
 - Si no ves *Aplicar cupón*, desliza la pantalla: el botón queda más abajo (en la versión más nueva de la app).
 - Si el código del cupón no es válido, debajo sale por qué. «Fuera de horario. Este cupón vale …»: su descuento tiene días u horas, y sólo entra en ese horario.
+- «Este cupón es sólo para un grupo de clientes. …»: elige primero al cliente en la venta y vuelve a ponerlo. Si dice que el cliente no está en él, el dueño lo agrega en el panel, en *Clientes* › *Grupos de Clientes*.
 - El descuento en *Porcentaje* sigue a la venta si agregas o quitas productos. En la 2.25.3 y anteriores no: quítalo y ponlo otra vez al final.
 - Si el gerente cancela el PIN, sale «Descuento sin autorizar» (o «Cupón sin autorizar») y la venta no se crea: vuelve a tocar *Cobrar* con un gerente, o quita el descuento o el cupón.
 - Si el descuento o el cupón cambió después del PIN, o el PIN ya se usó, la venta no se crea y dice por qué: quítalo y vuelve a ponerlo para que el gerente lo autorice otra vez.
