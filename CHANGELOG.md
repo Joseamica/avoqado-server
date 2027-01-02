@@ -128,7 +128,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
-- «Turno abierto» le llega en vivo al panel también cuando la caja se abre desde el POS, y «Turno cerrado · Cierre automático» cuando al abrir se cierra solo el
+- «Caja abierta» le llega en vivo al panel también cuando se abre desde el POS, y «Caja cerrada · Cierre automático» cuando al abrir se cierra solo el
   turno que quedó de otro día (hz:6ce9b604:D2). Antes sólo avisaba la terminal; lo demás se veía al recargar. El aviso sigue sin llevar importes.
 - Pasar una terminal a otra sucursal ya no se queda a medias si se pierde la respuesta del permiso y la app se reinicia (hz:f41aa8e2:D2):
   `POST /tpv/commands/permit` se lo repite a la app reiniciada cuando la terminal ya está en la sucursal nueva, si manda `resumeMigration`
