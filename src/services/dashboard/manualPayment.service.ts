@@ -692,7 +692,8 @@ export async function createManualPayment(
       void orderSubtotal
       void orderDiscount
       // FT-GRAVES T2: el MISMO gancho de comisión que la terminal, con el dinero. El esquema decide a quién; sin persona, nada.
-      await enqueuePaymentCommissionInTx(tx, payment.id)
+      // Sin llave, un choque no se repite (ver el `catch` de abajo).
+      await enqueuePaymentCommissionInTx(tx, payment.id, undefined, { seRepite: !!input.idempotencyKey })
 
       logger.info('Manual payment created', {
         paymentId: payment.id,
