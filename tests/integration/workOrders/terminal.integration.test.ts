@@ -1,9 +1,8 @@
 import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
-import { buildWatchdogSql } from '@/jobs/money-integrity-watchdog.job'
 import { getCustomers } from '@/services/dashboard/customer.dashboard.service'
 import { getPayLaterAgingReport } from '@/services/dashboard/reports.dashboard.service'
-import { abrirCasosDelVigilante, type CandidatoDelVigilante } from '@/services/moneyCases/casosDelVigilante'
+import { abrirCasosDelVigilante } from '@/services/moneyCases/casosDelVigilante'
 import * as listaDeLaTerminal from '@/services/tpv/cuentasPorCobrar.service'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { abonar, mandarALaTerminal, quitarDeLaTerminal, terminalesQueSirven } from '@/services/workOrders/abonar.service'
@@ -19,6 +18,7 @@ import prisma from '@/utils/prismaClient'
 import { COBROS_DE_60 } from '../../__helpers__/cobrosDeEncargo'
 import { alta, borrador, escenarioDeEncargos, mover, pieza } from '../../__helpers__/encargos'
 import { fotoQuieta, loQueCambio } from '../../__helpers__/loQueCambio'
+import { delVigilante } from '../../__helpers__/vigilante'
 import { limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
@@ -150,8 +150,7 @@ describe('Encargos: cobrar con la terminal', () => {
     )
   const vigilante = async () => {
     await prisma.$executeRaw`UPDATE "Order" SET "updatedAt" = now() - interval '1 day' WHERE "venueId" = ${v}`
-    const todos = await prisma.$queryRawUnsafe<CandidatoDelVigilante[]>(buildWatchdogSql().casos)
-    return todos.filter(c => c.venue_id === v)
+    return delVigilante(v)
   }
 
   describe('mandarla', () => {

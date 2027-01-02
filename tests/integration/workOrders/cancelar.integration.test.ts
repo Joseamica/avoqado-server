@@ -1,12 +1,11 @@
 import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
-import { buildWatchdogSql } from '@/jobs/money-integrity-watchdog.job'
 import { createManualPayment } from '@/services/dashboard/manualPayment.service'
 import { fetchPaymentsForExport } from '@/services/dashboard/payment.dashboard.service'
 import { getPayLaterAgingReport } from '@/services/dashboard/reports.dashboard.service'
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
-import { abrirCasosDelVigilante, type CandidatoDelVigilante } from '@/services/moneyCases/casosDelVigilante'
+import { abrirCasosDelVigilante } from '@/services/moneyCases/casosDelVigilante'
 import { attachCustomerToOrder, attachCustomerToPayment } from '@/services/mobile/order.mobile.service'
 import { CERRADA_SIN_COBRO } from '@/services/shared/cuentaDeEncargo'
 import { previewSaleStamp } from '@/services/shared/loyaltyOnLateCustomer'
@@ -30,6 +29,7 @@ import { cruzar } from '../../__helpers__/candadosDePostgres'
 import { COBROS_DE_60 } from '../../__helpers__/cobrosDeEncargo'
 import { alta, borrador, cuentaDeEncargo, escenarioDeEncargos, pieza } from '../../__helpers__/encargos'
 import { fotoQuieta, loQueCambio } from '../../__helpers__/loQueCambio'
+import { delVigilante } from '../../__helpers__/vigilante'
 import { limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
@@ -136,8 +136,7 @@ describe('Encargos: cancelar con dinero', () => {
   const barridoYVigilante = async () => {
     await prisma.$executeRaw`UPDATE "Order" SET "updatedAt" = now() - interval '1 day' WHERE "venueId" = ${v}`
     const barrido = (await findPaidButOpenOrders(prisma, { graceMs: 0, limit: 10_000 })).filter(c => c.venueId === v)
-    const todos = await prisma.$queryRawUnsafe<CandidatoDelVigilante[]>(buildWatchdogSql().casos)
-    return { barrido, vigilante: todos.filter(c => c.venue_id === v) }
+    return { barrido, vigilante: await delVigilante(v) }
   }
 
   describe('sin un solo cobro', () => {

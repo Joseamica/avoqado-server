@@ -1,14 +1,13 @@
 import { randomUUID } from 'crypto'
 import { Prisma, PrismaClient } from '@prisma/client'
 import { autofacturaController } from '@/controllers/public/cfdi.public.controller'
-import { buildWatchdogSql } from '@/jobs/money-integrity-watchdog.job'
 import { updateCustomerMetrics } from '@/services/dashboard/customer.dashboard.service'
 import { createManualPayment } from '@/services/dashboard/manualPayment.service'
 import { issueGlobalForEmisor } from '@/services/fiscal/cfdiGlobal.service'
 import { resolveFiscalProvider } from '@/services/fiscal/fiscalProvider.factory'
 import { closeSession, openSession } from '@/services/mobile/cash-drawer.mobile.service'
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
-import { abrirCasosDelVigilante, type CandidatoDelVigilante } from '@/services/moneyCases/casosDelVigilante'
+import { abrirCasosDelVigilante } from '@/services/moneyCases/casosDelVigilante'
 import * as listaDeLaTerminal from '@/services/tpv/cuentasPorCobrar.service'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { abonar, mandarALaTerminal, quitarDeLaTerminal } from '@/services/workOrders/abonar.service'
@@ -27,6 +26,7 @@ import { loQueNoCuadra, segunLaBase } from '../../__helpers__/cuadreDeEncargos'
 import { alta, borrador, escenarioDeEncargos, insiste, pieza } from '../../__helpers__/encargos'
 import { encenderIvaPorProducto } from '../../__helpers__/iva-por-producto'
 import { xmlDeLaFila } from '../../__helpers__/xml-del-pac'
+import { delVigilante } from '../../__helpers__/vigilante'
 
 // Cada par ocupa varias conexiones mientras espera. Sin decir cuántas, son las que salgan de los procesadores de la máquina: con 3 no alcanza.
 jest.mock('@/utils/prismaClient', () => {
@@ -487,8 +487,7 @@ describe('Encargos: dos a la vez', () => {
       expect(await segunLaBase(e.id)).toMatchObject({ recibido: 1000, perdonado: primero === 'perdonar' ? 700 : 0, falta: 0 })
 
       await prisma.$executeRaw`UPDATE "Order" SET "updatedAt" = now() - interval '1 day' WHERE "venueId" = ${m.v}`
-      const todos = await prisma.$queryRawUnsafe<CandidatoDelVigilante[]>(buildWatchdogSql().casos)
-      await abrirCasosDelVigilante(todos.filter(c => c.venue_id === m.v))
+      await abrirCasosDelVigilante(await delVigilante(m.v))
       const casos = await prisma.moneyAnomaly.findMany({ where: { venueId: m.v } })
       expect(casos.map(c => c.category)).toEqual(primero === 'perdonar' ? ['WATCHDOG_OVERPAYMENT'] : [])
     },

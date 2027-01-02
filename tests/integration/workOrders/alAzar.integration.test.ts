@@ -1,6 +1,5 @@
 import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
-import { buildWatchdogSql } from '@/jobs/money-integrity-watchdog.job'
 import { fetchOrdersForExport } from '@/services/dashboard/order.dashboard.service'
 import { fetchPaymentsForExport } from '@/services/dashboard/payment.dashboard.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
@@ -14,7 +13,6 @@ import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.se
 import * as listaDeLaTerminal from '@/services/tpv/cuentasPorCobrar.service'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { recordRefund } from '@/services/tpv/refund.tpv.service'
-import type { CandidatoDelVigilante } from '@/services/moneyCases/casosDelVigilante'
 import { abonar, mandarALaTerminal, quitarDeLaTerminal } from '@/services/workOrders/abonar.service'
 import { crearEncargo, guardarBorrador, quitarCambio } from '@/services/workOrders/borrador.service'
 import { cambiarLoRecibidoAntes } from '@/services/workOrders/cambioDePrecio'
@@ -33,6 +31,7 @@ import { contenidoDeLasCerradas, loQueNoCuadra, segunLaBase } from '../../__help
 import { alta, borrador, escenarioDeEncargos, insiste, pieza } from '../../__helpers__/encargos'
 import { encenderIvaPorProducto } from '../../__helpers__/iva-por-producto'
 import { xmlDeLaFila } from '../../__helpers__/xml-del-pac'
+import { delVigilante } from '../../__helpers__/vigilante'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
   const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn(), broadcastToUser: jest.fn() }
@@ -825,8 +824,7 @@ describe('Encargos: el dinero al azar', () => {
     expect(await susNumeros(vecina)).toEqual(eran)
 
     await prisma.$executeRaw`UPDATE "Order" SET "updatedAt" = now() - interval '1 day' WHERE "venueId" = ANY(${sucursales})`
-    const casos = await prisma.$queryRawUnsafe<CandidatoDelVigilante[]>(buildWatchdogSql().casos)
-    expect(casos.filter(x => sucursales.includes(x.venue_id))).toEqual([])
+    expect(await delVigilante(...sucursales)).toEqual([])
 
     // Una corrida que no hizo de todo, o que no le dijo que no a nadie, no probó nada.
     if (SOLO || SECUENCIAS < CUANTAS) return
