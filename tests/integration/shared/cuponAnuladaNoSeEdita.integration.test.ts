@@ -308,13 +308,12 @@ describe('R13: canje público protegido contra cuentas anuladas (PostgreSQL real
       await carrera(
         async registrar => {
           const metrics = registrar(updateCustomerMetrics(customerId, 100, order.id, venueId!))
-          const pidMetrics = await aTiempo(pid, 3000, 'Customer bloqueado por métricas')
+          await aTiempo(pid, 3000, 'Customer bloqueado por métricas')
           const redemption = registrar(recordCouponRedemption(venueId!, coupon.id, order.id, 10, customerId))
-          const wait = await esperarBloqueado(prisma, { bloqueadoPor: [pidMetrics], consulta: /INSERT[\s\S]*"CouponRedemption"/, ms: 3000 })
-          expect(wait).not.toBeNull()
+          // Con el cliente todavía tomado por las métricas: el canje no las espera, así que no hay círculo posible.
+          expect(await aTiempo(redemption, 8000, 'canje con FK Customer')).toMatchObject({ status: 'fulfilled' })
           soltar()
           expect(await aTiempo(metrics, 8000, 'métricas con FK Order')).toMatchObject({ status: 'fulfilled' })
-          expect(await aTiempo(redemption, 8000, 'canje con FK Customer')).toMatchObject({ status: 'fulfilled' })
           expect(spy).toHaveBeenCalledTimes(2)
           expect((logger.warn as jest.Mock).mock.calls.some(([message]) => /interbloqueo|deadlock/i.test(String(message)))).toBe(false)
         },
