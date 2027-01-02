@@ -190,6 +190,37 @@ async function crearOReusar<T>(buscar: () => Promise<T | null>, crear: () => Pro
   }
 }
 
+/**
+ * El proveedor que la app manda por su nombre (iOS de hoy y las ANDROID viejas). Si alguien lo borró, regresa el MISMO: el nombre es
+ * único en la sucursal contando a los borrados, así que crearlo otra vez tronaba con un 500 (hz:ca90a0aa:D1). Lo mismo que ya se
+ * decidió para un producto borrado que vuelve (founder, 29-sep): `docs/decisiones-de-producto/precedentes.md` del workspace.
+ */
+const proveedorPorNombre = (venueId: string, name: string, staffId: string) => {
+  const select = { id: true } as const
+  return crearOReusar(
+    () => prisma.supplier.findFirst({ where: { venueId, name, deletedAt: null }, select }),
+    async () => {
+      const borrado = await prisma.supplier.findFirst({ where: { venueId, name, deletedAt: { not: null } }, select })
+      if (!borrado) return prisma.supplier.create({ data: { venueId, name }, select })
+      const { count } = await prisma.supplier.updateMany({
+        where: { id: borrado.id, deletedAt: { not: null } }, // dos a la vez: sólo una lo regresa y lo anota
+        data: { deletedAt: null, deletedBy: null, active: true },
+      })
+      if (count > 0) {
+        logAction({
+          staffId,
+          venueId,
+          action: 'SUPPLIER_UPDATED',
+          entity: 'Supplier',
+          entityId: borrado.id,
+          data: { name, restaurado: true },
+        })
+      }
+      return borrado
+    },
+  )
+}
+
 const SIN_DESTINO = (n: number) =>
   `${n} renglón(es) de la orden no corresponden a ningún insumo ni producto de esta sucursal. ` +
   `Revisa que los productos o insumos existan antes de crear la orden.`
@@ -264,14 +295,7 @@ export async function createPurchaseOrder(input: CrearOrdenMovil) {
     }
   }
 
-  const supplierId =
-    input.supplierId ??
-    (
-      await crearOReusar(
-        () => prisma.supplier.findFirst({ where: { venueId, name: input.supplierName!.trim(), deletedAt: null }, select: { id: true } }),
-        () => prisma.supplier.create({ data: { venueId, name: input.supplierName!.trim() }, select: { id: true } }),
-      )
-    ).id
+  const supplierId = input.supplierId ?? (await proveedorPorNombre(venueId, input.supplierName!.trim(), staffId)).id
 
   const po = await createPurchaseOrderDelPanel(
     venueId,

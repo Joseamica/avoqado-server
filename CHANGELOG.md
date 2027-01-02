@@ -128,6 +128,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- Una orden de compra hecha desde una app que manda el proveedor por su nombre (iOS) ya no falla con un 500 si ese proveedor se había borrado
+  (hz:ca90a0aa:D1): regresa el mismo proveedor, con sus datos, y queda en la bitácora.
 - Pasar una terminal a otra sucursal ya no se queda a medias si se pierde la respuesta del permiso y la app se reinicia (hz:f41aa8e2:D2):
   `POST /tpv/commands/permit` se lo repite a la app reiniciada cuando la terminal ya está en la sucursal nueva, si manda `resumeMigration`
   (opcional; lo manda la TPV nueva). Antes contestaba 409: la orden terminaba como fallida, o se quedaba «ejecutando» sin aceptar otra orden ni
