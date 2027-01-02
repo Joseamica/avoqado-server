@@ -1,7 +1,7 @@
 {
   "pagina": "android/reservas/pedir-anticipo-de-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835",
+  "sourceRef": "6b99798b8a57f743f4973967d332362362dbb6cd",
   "version": "sin publicar; sale en 2.25.88 o después",
   "pasos": [
     {
@@ -67,7 +67,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 399,
+      "linea": 438,
       "cita": "ReservationAction.DEPOSIT_REQUEST -> \"Anticipo pedido y enviado por WhatsApp\""
     },
     {
@@ -97,7 +97,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 421,
+      "linea": 489,
       "cita": "null -> \"Falta que lo pague\""
     },
     {
@@ -111,39 +111,39 @@
     {
       "permiso": "reservations:read",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 50
+      "linea": 54
     },
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 215
+      "linea": 243
     },
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 221
+      "linea": 247
     },
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 222
+      "linea": 248
     },
     {
       "permiso": "reservations:update",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/domain/ReservationsCapability.kt",
-      "linea": 6
+      "linea": 22
     }
   ],
   "plan": [
     {
       "featureCode": "RESERVATIONS",
-      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt",
-      "linea": 41
+      "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt",
+      "linea": 762
     },
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4933
+      "linea": 4985
     }
   ],
   "sinInternet": [
@@ -155,7 +155,7 @@
     {
       "afirmacion": "… con «Sin conexión: para pedir el anticipo necesitas internet. Inténtalo cuando regrese.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 628
+      "linea": 639
     },
     {
       "afirmacion": "*Copiar liga* sí funciona",
@@ -165,7 +165,7 @@
     {
       "afirmacion": "La conexión falla justo al tocar: «Sin conexión: no sabemos si se guardó. Revisa la reserva.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 590
+      "linea": 600
     },
     {
       "afirmacion": "No le llegan dos: la misma liga, al mismo teléfono, sale una vez por minuto",
@@ -202,7 +202,7 @@
     {
       "ruta": "Problema: «Anticipo pedido. No se pudo mandar por WhatsApp: copia la liga y mándasela tú.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 576
+      "linea": 586
     },
     {
       "ruta": "Problema: «Sin teléfono: copia la liga y mándasela tú»",
@@ -227,7 +227,7 @@
     {
       "ruta": "Problema: sin servicio con precio",
       "archivo": "avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts",
-      "linea": 147
+      "linea": 148
     },
     {
       "ruta": "Problema: no sale al editar una cita",
@@ -237,7 +237,7 @@
     {
       "ruta": "Problema: «No se puede pagar: es más de lo que cobra la reserva. Quítalo y pide otro»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 423
+      "linea": 491
     },
     {
       "ruta": "Problema: «El cliente ya lo pagó»",
