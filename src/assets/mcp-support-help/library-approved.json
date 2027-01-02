@@ -218,7 +218,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "058c34311423ea24ba7fa89e013f225bbbe9b46fae6ed9691f3d344be97b1038",
+      "sha256": "97513ae226bc7e2ab109acd57c1eaa103e87d2c4b5dacf2e96b50fc70d773ae7",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -564,7 +564,7 @@
       ]
     },
     "android/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "8cfbba4cd24a2b314881c620d16095ca33168b322d04a85ec5b7acb116c739ad",
+      "sha256": "67f6f85ac2c1a1e6f6cfa09ad6fade0774d5b3466533d0ae83c79e11a30390c1",
       "requiredPermissions": []
     },
     "android/ordenes/para-llevar-entrega-o-recoger": {
@@ -2683,7 +2683,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "a26383fa68f527f25264e352c8d9bae42b0ee0843c7b3213a34f271bfbcb59c0",
+      "sha256": "9e12ddda2b58407cbb304339bab290abb785d97e5321ff733283557c8b34963b",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -3043,7 +3043,7 @@
       ]
     },
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "53183dca579b950e400709e907fdb8c1aed04d0c284653c4868a3baa8d621086",
+      "sha256": "1828fe3ca3a2ed38517c092140d9f5449a3e31c43f7b95fba3ebed7edec1b43b",
       "requiredPermissions": []
     },
     "windows/ordenes/para-llevar-entrega-o-recoger": {

@@ -20,6 +20,8 @@ keywords:
   - descuento
   - descuento manual
   - descuento de la cuenta
+  - descuento a un producto de la mesa
+  - este producto no tiene descuentos propios
   - cortesía
   - regalar un producto
   - venta en cero
@@ -106,6 +108,7 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 - Un producto de una promoción no se abre al tocarlo: no se le da cortesía suelta.
 - Un descuento con tope de usos (en el panel, *Usos Totales Máximos* o *Usos Máximos por Cliente*) no entra en una venta con vales. Si al emitir un vale aparece «El descuento «…» tiene tope de usos y no se puede poner en un vale: emite el vale sin ese descuento.», el vale no salió: quita ese producto del carrito, agrégalo sin ese descuento y emite el vale otra vez.
 - Si al cobrar una venta con vales aparece «El descuento «…» tiene tope de usos y no se puede usar en una venta con vales: quítalo de ese producto para cobrar.», la venta no se cobró: quita el producto suelto que lleva ese descuento, agrégalo sin él y vuelve a cobrar.
+- Al agregar un producto en *Mesas* no sale la opción *Descuentos*: desde la tableta o la computadora, en una mesa el descuento se pone a toda la cuenta. En versiones anteriores esa opción sale, pero abre una lista vacía que dice «Este producto no tiene descuentos propios», aunque el producto sí tenga.
 - En una cuenta de *Mesas*, un descuento de toda la cuenta en porcentaje se calcula sobre lo que queda de cada producto después de sus propios descuentos (también un 2×1, una cortesía o un premio). Ejemplo: una pizza de $189 con 80 % y un café de $30, con 50 % de la cuenta, rebajan $151.20 y $33.90, y la cuenta queda en $33.90, en el orden en que los pongas. Dos descuentos de toda la cuenta en porcentaje van uno sobre lo que dejó el otro: 10 % y 20 % en una cuenta de $150 rebajan $15 y $27, y la cuenta queda en $108, en cualquier orden. Un premio de sellos en porcentaje cuenta igual: en una cuenta de $100, un premio de 20 % y luego 50 % de la cuenta rebajan $20 y $40, y queda en $40. Si la cuenta se abrió antes de este cambio, el porcentaje que ya tenía conserva su importe.
 - Si en una cuenta de *Mesas* un descuento dice «Fija: viene del cobro de vales» y su *Quitar* sale en gris, al tocarlo aparece «Esta rebaja quedó fija al cobrar los vales y no se quita desde la caja. Si hay que cambiarla, avisa a un encargado.»: esa rebaja no se quita desde la caja. En versiones anteriores a la 2.25.52, *Quitar* se ve activo y al tocarlo sale «Este descuento quedó fijo al cobrar los vales y no se quita desde la caja…».
 - Si al aplicar un descuento en una cuenta de *Mesas* aparece «Discount "…" has reached its usage limit», ese descuento ya usó todos sus usos (su tope): no se aplicó. Elige otro o deja la cuenta sin él. Cada cuenta de *Mesas* que lleva el descuento gasta un uso al aplicarlo; quitarlo de la cuenta, o cancelar la cuenta sin cobrar, regresa el uso (salvo la cortesía del catálogo, abajo).
