@@ -2460,7 +2460,7 @@
       "requiredPermissions": []
     },
     "tpv/ventas/vender-con-cobrar": {
-      "sha256": "7dd270c42462c608178954f28931e7108f632ff9b9bec77e113cc9c6837b67b1",
+      "sha256": "1518f2b23875c8deeacb4c48ee9b396cc8b446fc525e0998884c3f2a8fa1a77d",
       "requiredPermissions": [
         "payments:create"
       ]

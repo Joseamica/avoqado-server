@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:create
 versionMin: 2.7.1
 sourceRepo: avoqado-tpv
-sourceRef: f76962e88da3b974f7d1e3ea5235edf1848eb987
+sourceRef: 89c05dfbb493983286f308ef9b60c99b750e38c8
 keywords:
   - vender productos
   - carrito

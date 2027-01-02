@@ -1,7 +1,7 @@
 {
   "pagina": "tpv/ventas/vender-con-cobrar",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "f76962e88da3b974f7d1e3ea5235edf1848eb987",
+  "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8",
   "version": "2.25.4 (en su rama, sin publicar)",
   "pasos": [
     {
@@ -236,7 +236,7 @@
     "estado": "NO PROBADO EN APARATO",
     "fotos": [],
     "filasCreadas": [],
-    "nota": "hz:0e9fdf20:D1 (2026-12-25): sólo el aviso del anticipo se probó en una PAX A910S, con su texto de hoy: el del teclado, la hoja con las dos salidas (tablet o Windows, y sólo terminal), dos anticipos y cobrando con el aviso puesto. Sin internet, con red lenta y con el SERVIDOR mudo se probó con el texto anterior; la consulta no cambió después. El resto de la página sigue sin probarse en un aparato. Reporte y fotos en docs/audit/2026-12-24-anticipo-al-agendar/full-testing/ del workspace (tpv.md y evidencia/pax/). hz:2790c379:D3 (2026-12-29): precio que sube y que baja con el producto en la cuenta, también en un extra, probado en una PAX con red lenta, respuesta perdida y servidor colgado. Reporte y fotos en docs/audit/2026-12-29-lo-que-habia-al-vender/full-testing/ del workspace. hz:2eb4740a:D13 (2026-12-29): lo del descuento que se pone solo se leyó en el código de sourceRef; para esta guía no se probó en un aparato."
+    "nota": "hz:0e9fdf20:D1 (2026-12-25): sólo el aviso del anticipo se probó en una PAX A910S, con su texto de hoy: el del teclado, la hoja con las dos salidas (tablet o Windows, y sólo terminal), dos anticipos y cobrando con el aviso puesto. Sin internet, con red lenta y con el SERVIDOR mudo se probó con el texto anterior; la consulta no cambió después. El resto de la página sigue sin probarse en un aparato. Reporte y fotos en docs/audit/2026-12-24-anticipo-al-agendar/full-testing/ del workspace (tpv.md y evidencia/pax/). hz:2790c379:D3 (2026-12-29): precio que sube y que baja con el producto en la cuenta, también en un extra, probado en una PAX con red lenta, respuesta perdida y servidor colgado. Reporte y fotos en docs/audit/2026-12-29-lo-que-habia-al-vender/full-testing/ del workspace. hz:2eb4740a:D13 (2026-12-29): lo del descuento que se pone solo se leyó en el código de sourceRef; para esta guía no se probó en un aparato. hz:6099256e:D1 (2027-01-02): el aviso del anticipo y el de la cuenta ya abierta, con *Mesas* prendido y apagado, vistos en una N86. Reporte y fotos en docs/audit/2027-01-02-anticipo-sin-mesas/ del workspace."
   },
   "codex": {
     "lote": 5,
