@@ -18,6 +18,7 @@
 
 jest.mock('@/communication/rabbitmq/publisher', () => ({ publishCommand: jest.fn() }))
 jest.mock('@/communication/rabbitmq/commandListener', () => ({ deliverPosCommand: jest.fn() }))
+jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn() } }))
 
 // Task 7: la red de seguridad (lo cobrado antes de abrir) lee pagos con SQL que este doble de la base no simula; se prueba aparte
 // (`cajonQueAdoptaElCobro.test.ts` y la integración `variasCajas.red`). Aquí no adopta nada, como un negocio sin cobros antes de abrir.
@@ -28,6 +29,7 @@ jest.mock('@/services/shared/cashDrawerPosting', () => ({
 }))
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
+import socketManager from '@/communication/sockets'
 import { publishCommand } from '@/communication/rabbitmq/publisher'
 import { deliverPosCommand } from '@/communication/rabbitmq/commandListener'
 import { logAction } from '@/services/dashboard/activity-log.service'
@@ -310,6 +312,62 @@ describe('abrirTurnoDeCaja — relevo al abrir, NUNCA cierre por reloj', () => {
     expect(r.relevo).toEqual({ shiftCerradoId: 'turno-de-ayer' })
     expect(r.shiftCreado).toBe(true)
     expect(r.shiftId).toBe('turno-nuevo')
+  })
+
+  // hz:6ce9b604:D2: el panel sólo se enteraba de lo que abría la terminal; lo del POS y el cierre del día anterior, hasta recargar.
+  describe('aviso en vivo al panel', () => {
+    const avisar = jest.fn()
+    beforeEach(() => {
+      avisar.mockReset()
+      ;(socketManager.getBroadcastingService as jest.Mock).mockReturnValue({ broadcastShiftEvent: avisar })
+    })
+
+    it('🔴 abrir la caja desde el POS avisa «Turno abierto», una vez', async () => {
+      await abrirTurnoDeCaja(params())
+      expect(avisar.mock.calls).toEqual([
+        [
+          VENUE,
+          'opened',
+          {
+            shiftId: 'turno-nuevo',
+            staffId: STAFF,
+            staffName: 'Vir Gomez',
+            status: 'OPEN',
+            startTime: AHORA.toISOString(),
+            venueId: VENUE,
+          },
+        ],
+      ])
+    })
+
+    it('🔴 si al abrir se cerró solo el turno de ayer, avisa primero el cierre, sin achacárselo a una persona', async () => {
+      m.shift.findFirst.mockResolvedValue({ ...turnoDeAyer, staffId: 'quien-abrio-ayer' })
+      await abrirTurnoDeCaja(params())
+      expect(avisar.mock.calls.map(c => c[1])).toEqual(['closed', 'opened'])
+      expect(avisar.mock.calls[0][2]).toEqual({
+        shiftId: 'turno-de-ayer',
+        staffId: 'quien-abrio-ayer',
+        staffName: 'Cierre automático',
+        status: 'CLOSED',
+        startTime: turnoDeAyer.startTime.toISOString(),
+        endTime: AHORA.toISOString(),
+        venueId: VENUE,
+      })
+    })
+
+    it('si el turno ya estaba abierto y sólo se ligó, no avisa nada', async () => {
+      m.shift.findFirst.mockResolvedValue({ ...turnoDeAyer, id: 'turno-de-hoy', startTime: new Date('2026-09-03T14:00:00.000Z') })
+      const r = await abrirTurnoDeCaja(params())
+      expect(r.shiftCreado).toBe(false)
+      expect(avisar).not.toHaveBeenCalled()
+    })
+
+    it('🔴 si el aviso truena, la caja queda abierta igual', async () => {
+      avisar.mockImplementation(() => {
+        throw new Error('socket caído')
+      })
+      await expect(abrirTurnoDeCaja(params())).resolves.toMatchObject({ shiftId: 'turno-nuevo', shiftCreado: true })
+    })
   })
 
   it('🔴 el relevo NO INVENTA UN CONTEO: ni `endingCash`, ni `cashDeclared`, ni `cashDifference`', async () => {

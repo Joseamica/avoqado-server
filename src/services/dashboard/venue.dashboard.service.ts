@@ -2185,6 +2185,51 @@ export async function updateVenuePaymentMethod(
 }
 
 /**
+ * El cliente de Stripe de una sucursal que todavía no lo tiene, para las tres puertas que lo crean: el portal, contratar el plan y guardar
+ * una tarjeta. Su correo es a donde llegan los recibos y los avisos de cobro: la dueña del NEGOCIO; si no hay, un Propietario de ESTA
+ * sucursal; si tampoco, el correo del negocio. Nunca quien ya no está, ni una cuenta que sólo entra con PIN (su correo es inventado)
+ * (hz:4ee4657b:D2). Su registro de dueña no basta: a quien desactivaron o bajaron de puesto le puede seguir diciendo OWNER, así que
+ * también se le pide su puesto de Propietaria activo en alguna sucursal del negocio.
+ */
+async function crearClienteDeStripe(venue: { id: string; name: string; slug: string; organizationId: string }): Promise<string> {
+  const organization = await prisma.organization.findUniqueOrThrow({
+    where: { id: venue.organizationId },
+    select: { name: true, email: true },
+  })
+  const conCorreoVigente = { active: true, email: { not: { endsWith: '@internal.avoqado.io' } } }
+  const select = { staff: { select: { email: true, firstName: true, lastName: true } } }
+  const contacto =
+    (await prisma.staffOrganization.findFirst({
+      where: {
+        organizationId: venue.organizationId,
+        role: 'OWNER',
+        isActive: true,
+        leftAt: null,
+        staff: {
+          ...conCorreoVigente,
+          venues: { some: { role: 'OWNER', active: true, venue: { organizationId: venue.organizationId } } },
+        },
+      },
+      select,
+      orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
+    })) ??
+    (await prisma.staffVenue.findFirst({
+      where: { venueId: venue.id, role: 'OWNER', active: true, staff: conCorreoVigente },
+      select,
+      orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
+    }))
+
+  // También lo guarda en la sucursal.
+  return getOrCreateStripeCustomer(
+    venue.id,
+    contacto?.staff.email ?? organization.email,
+    contacto ? `${contacto.staff.firstName} ${contacto.staff.lastName}` : organization.name,
+    venue.name,
+    venue.slug,
+  )
+}
+
+/**
  * Create Stripe Customer Portal session
  * Generates a secure URL to Stripe's hosted billing portal
  *
@@ -2230,64 +2275,7 @@ export async function createVenueBillingPortalSession(
   const conFlujo = await pideElFlujoDeLaTarjeta(venueId, options.flujo)
 
   // If venue doesn't have Stripe customer, create one
-  let stripeCustomerId = venue.stripeCustomerId
-  if (!stripeCustomerId) {
-    logger.info('🆕 Venue has no Stripe customer - creating one now', {
-      venueId,
-      venueName: venue.name,
-      orgId: venue.organizationId,
-    })
-
-    // Get organization details
-    const organization = await prisma.organization.findUnique({
-      where: { id: venue.organizationId },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-      },
-    })
-
-    if (!organization) {
-      throw new NotFoundError('Organization not found')
-    }
-
-    // Find an OWNER of this organization (via any venue in the org)
-    const ownerStaffVenue = await prisma.staffVenue.findFirst({
-      where: {
-        role: 'OWNER',
-        venue: {
-          organizationId: organization.id,
-        },
-      },
-      select: {
-        staff: {
-          select: {
-            email: true,
-            firstName: true,
-            lastName: true,
-          },
-        },
-      },
-    })
-
-    const ownerEmail = ownerStaffVenue?.staff.email || organization.email
-    const ownerName = ownerStaffVenue ? `${ownerStaffVenue.staff.firstName} ${ownerStaffVenue.staff.lastName}` : organization.name
-
-    // Create Stripe customer for this venue
-    stripeCustomerId = await getOrCreateStripeCustomer(venueId, ownerEmail, ownerName, venue.name, venue.slug)
-
-    // Update venue with new customer ID
-    await prisma.venue.update({
-      where: { id: venueId },
-      data: { stripeCustomerId },
-    })
-
-    logger.info('✅ Stripe customer created and linked to venue', {
-      venueId,
-      stripeCustomerId,
-    })
-  }
+  const stripeCustomerId = venue.stripeCustomerId ?? (await crearClienteDeStripe(venue))
 
   // Create portal session
   const portalUrl = conFlujo
@@ -2392,64 +2380,7 @@ export async function createVenuePlanCheckoutSession(
   }
 
   // If venue doesn't have Stripe customer, create one (same flow as billing-portal).
-  let stripeCustomerId = venue.stripeCustomerId
-  if (!stripeCustomerId) {
-    logger.info('🆕 Venue has no Stripe customer - creating one now', {
-      venueId,
-      venueName: venue.name,
-      orgId: venue.organizationId,
-    })
-
-    // Get organization details
-    const organization = await prisma.organization.findUnique({
-      where: { id: venue.organizationId },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-      },
-    })
-
-    if (!organization) {
-      throw new NotFoundError('Organization not found')
-    }
-
-    // Find an OWNER of this organization (via any venue in the org)
-    const ownerStaffVenue = await prisma.staffVenue.findFirst({
-      where: {
-        role: 'OWNER',
-        venue: {
-          organizationId: organization.id,
-        },
-      },
-      select: {
-        staff: {
-          select: {
-            email: true,
-            firstName: true,
-            lastName: true,
-          },
-        },
-      },
-    })
-
-    const ownerEmail = ownerStaffVenue?.staff.email || organization.email
-    const ownerName = ownerStaffVenue ? `${ownerStaffVenue.staff.firstName} ${ownerStaffVenue.staff.lastName}` : organization.name
-
-    // Create Stripe customer for this venue
-    stripeCustomerId = await getOrCreateStripeCustomer(venueId, ownerEmail, ownerName, venue.name, venue.slug)
-
-    // Update venue with new customer ID
-    await prisma.venue.update({
-      where: { id: venueId },
-      data: { stripeCustomerId },
-    })
-
-    logger.info('✅ Stripe customer created and linked to venue', {
-      venueId,
-      stripeCustomerId,
-    })
-  }
+  const stripeCustomerId = venue.stripeCustomerId ?? (await crearClienteDeStripe(venue))
 
   // Build success/cancel return URLs pointing at the dashboard billing subscriptions page.
   const FRONTEND_URL = process.env.FRONTEND_URL || 'https://dashboard.avoqado.io'
@@ -3032,51 +2963,7 @@ export async function createVenueSetupIntent(orgId: string, venueId: string, opt
   }
 
   // If venue doesn't have Stripe customer, create one
-  let stripeCustomerId = venue.stripeCustomerId
-  if (!stripeCustomerId) {
-    logger.info('🆕 Venue has no Stripe customer - creating one now', {
-      venueId,
-      venueName: venue.name,
-      orgId: venue.organizationId,
-    })
-
-    // Get organization details
-    const organization = await prisma.organization.findUnique({
-      where: { id: venue.organizationId },
-      select: { id: true, name: true, email: true },
-    })
-
-    if (!organization) {
-      throw new NotFoundError(`Organization with ID ${venue.organizationId} not found`)
-    }
-
-    // Find an OWNER of this organization
-    const ownerStaffVenue = await prisma.staffVenue.findFirst({
-      where: {
-        role: 'OWNER',
-        venue: { organizationId: organization.id },
-      },
-      select: {
-        staff: {
-          select: { email: true, firstName: true, lastName: true },
-        },
-      },
-    })
-
-    const ownerEmail = ownerStaffVenue?.staff.email || organization.email
-    const ownerName = ownerStaffVenue ? `${ownerStaffVenue.staff.firstName} ${ownerStaffVenue.staff.lastName}` : organization.name
-
-    // Create Stripe customer for venue
-    stripeCustomerId = await getOrCreateStripeCustomer(venueId, ownerEmail, ownerName, venue.name, venue.slug)
-
-    // Update venue with new customer ID
-    await prisma.venue.update({
-      where: { id: venueId },
-      data: { stripeCustomerId },
-    })
-
-    logger.info('✅ Stripe customer created and linked to venue', { venueId, stripeCustomerId })
-  }
+  const stripeCustomerId = venue.stripeCustomerId ?? (await crearClienteDeStripe(venue))
 
   // Create SetupIntent
   const clientSecret = await createTrialSetupIntent(stripeCustomerId)
