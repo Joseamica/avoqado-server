@@ -40,7 +40,7 @@ const rechazo = (status: RechazoDeSucursales['status'], error: string, message: 
 })
 
 /** Mientras sea Propietario del negocio entra a todas sus sucursales: quitarle o apagarle una no le quita nada (hz:0817eb11:D2). */
-export const MENSAJE_ES_DUENA = 'Es Propietario del negocio y entra a todas sus sucursales. Primero cámbiale el puesto.'
+export const MENSAJE_ES_DUENA = 'Es Propietario del negocio y entra a todas sus sucursales. Primero cámbiale el rol.'
 
 const nivelEnLaOrg = (rolDeOrg?: string | null) =>
   rolDeOrg === 'OWNER' ? ROLE_HIERARCHY.OWNER : rolDeOrg === 'ADMIN' ? ROLE_HIERARCHY.ADMIN : 0

@@ -672,13 +672,14 @@ router.patch('/team/:staffId/role', orgTeamMemberAccess, async (req: Request, re
       return res.status(409).json({
         success: false,
         error: 'last_owner',
-        message: 'Es el único Propietario del negocio. Primero dale ese puesto a otra persona.',
+        message: 'Es el único Propietario del negocio. Primero dale ese rol a otra persona.',
       })
     }
 
     logAction({
       staffId: authContext?.userId || null,
       venueId: null,
+      organizationId: orgId, // sin él no salía en la Bitácora del negocio
       action: 'ROLE_UPDATED',
       entity: 'Staff',
       entityId: staffId,
