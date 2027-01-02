@@ -1138,12 +1138,12 @@ describe('PUT org-tpv-defaults — sólo el dueño de la organización (las dos 
     it.each([
       ['GET', ''],
       ['GET', '/stats'],
-    ])('leer (%s%s): la dueña de una sucursal, sólo por la puerta de SU sucursal (hz:0817eb11:D2)', async (_m, sufijo) => {
-      const res = await request(makeApp()).get(`${ruta}${sufijo}`).set(como('dueno-suc'))
-      const suya = ruta.startsWith(BASE)
+    ])('leer (%s%s): la dueña del negocio sí, la de una sucursal no (hz:0817eb11:D2)', async (_m, sufijo) => {
+      expect((await request(makeApp()).get(`${ruta}${sufijo}`).set(como('dueno-suc'))).status).toBe(403)
+      expect(sufijo ? contar : leer).not.toHaveBeenCalled()
 
-      expect(res.status).toBe(suya ? 200 : 403)
-      expect(sufijo ? contar : leer).toHaveBeenCalledTimes(suya ? 1 : 0)
+      expect((await request(makeApp()).get(`${ruta}${sufijo}`).set(como('dueno-org'))).status).toBe(200)
+      expect(sufijo ? contar : leer).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -1237,12 +1237,14 @@ describe('PUT/DELETE org-attendance-config — sólo el dueño de la organizaci�
   })
 
   it.each([
-    ['la puerta de la sucursal', `${BASE}/org-attendance-config`, 200],
-    ['la puerta de la organización', `${ORG_BASE}/org-attendance-config`, 403],
-  ])('leer por %s, la dueña de una sucursal: sólo por la de SU sucursal (hz:0817eb11:D2)', async (_l, ruta, esperado) => {
-    const res = await request(makeApp()).get(ruta).set(como('dueno-suc'))
+    ['la puerta de la sucursal', `${BASE}/org-attendance-config`],
+    ['la puerta de la organización', `${ORG_BASE}/org-attendance-config`],
+  ])('leer por %s: la dueña del negocio sí, la de una sucursal no (hz:0817eb11:D2)', async (_l, ruta) => {
+    const deUna = await request(makeApp()).get(ruta).set(como('dueno-suc'))
+    expect([deUna.status, deUna.body.message]).toEqual([403, 'Sólo el Propietario del negocio puede ver esta información.'])
+    expect(leer).not.toHaveBeenCalled()
 
-    expect(res.status).toBe(esperado)
-    expect(leer).toHaveBeenCalledTimes(esperado === 200 ? 1 : 0)
+    expect((await request(makeApp()).get(ruta).set(como('dueno-org'))).status).toBe(200)
+    expect(leer).toHaveBeenCalledTimes(1)
   })
 })

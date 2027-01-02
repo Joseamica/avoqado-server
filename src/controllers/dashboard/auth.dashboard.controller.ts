@@ -802,7 +802,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       altaTerminada ||
       staff.venues.some(
         sv =>
-          sv.role === StaffRole.OWNER &&
+          puestoEn(sv) === StaffRole.OWNER &&
           sv.venue.organizationId === primaryStaffOrgForOnboarding?.organizationId &&
           sv.venue.onboardingCompletedAt === null,
       )

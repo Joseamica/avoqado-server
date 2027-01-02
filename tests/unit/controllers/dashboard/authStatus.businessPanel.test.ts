@@ -119,6 +119,13 @@ describe('qué organizaciones abre el login', () => {
     expect(r.user.role).toBe('OWNER')
   })
 
+  it('🔴 su alta quedó a medias y SOPORTE ya le creó la sucursal, con ficha de administradora: entra, no la regresa al alta', async () => {
+    const aMedias = membresia('org-1', 'OWNER')
+    Object.assign(aMedias.organization, { onboardingCompletedAt: null })
+    const r = await sesionDe([ficha('ADMIN', Object.assign(sucursal('v1'), { onboardingCompletedAt: null }))], [aMedias])
+    expect([r.user.role, r.user.onboardingCompleted]).toEqual(['OWNER', true])
+  })
+
   it('🔴 dueña del negocio con ficha de administradora: sale OWNER ahí y ve todas sus sucursales (hz:0817eb11:D2)', async () => {
     const r = await sesionDe([ficha('ADMIN')], [membresia('org-1', 'OWNER')])
     expect(r.user.venues.map((v: any) => [v.id, v.role])).toEqual([

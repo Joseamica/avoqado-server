@@ -1621,6 +1621,20 @@ const requireOwnerPlus = (req: Request, res: Response, next: NextFunction) => {
 }
 
 const orgAttendanceAccess = [authenticateTokenMiddleware, verifyAccess({ requireWhiteLabel: true }), requireOwnerPlus]
+/** Leer lo de TODAS las sucursales: como en su puerta gemela `/organizations/:orgId/…`, la dueña del negocio y no la de una (hz:0817eb11:D2). */
+const soloLaDuenaDelNegocioLee = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { authContext } = req as any
+    const orgId = await getOrgIdFromVenue(req.params.venueId || authContext?.venueId)
+    if (orgId && !(await puedeLeerLoDeTodaLaOrg(authContext, orgId))) {
+      return res.status(403).json({ message: 'Sólo el Propietario del negocio puede ver esta información.' })
+    }
+    next()
+  } catch (error) {
+    next(error)
+  }
+}
+const orgAttendanceReadAccess = [...orgAttendanceAccess, soloLaDuenaDelNegocioLee]
 // 🔴 Escribir la config de checador/terminales de la org (aplica a TODAS sus sucursales): además, sólo el dueño de la ORG.
 const orgAttendanceWriteAccess = [...orgAttendanceAccess, soloElDuenoDeLaOrgCambia('ORG_ATTENDANCE_CONFIG')]
 
@@ -1628,7 +1642,7 @@ const orgAttendanceWriteAccess = [...orgAttendanceAccess, soloElDuenoDeLaOrgCamb
  * GET /dashboard/venues/:venueId/stores-analysis/org-attendance-config
  * Returns: Org-level attendance config (or null if not set)
  */
-router.get('/org-attendance-config', orgAttendanceAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/org-attendance-config', orgAttendanceReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -1724,7 +1738,7 @@ router.delete('/org-attendance-config', orgAttendanceWriteAccess, async (req: Re
  * GET /dashboard/venues/:venueId/stores-analysis/org-tpv-defaults
  * Returns: Full TpvSettings JSON for the org (or null if not set)
  */
-router.get('/org-tpv-defaults', orgAttendanceAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/org-tpv-defaults', orgAttendanceReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -1778,7 +1792,7 @@ router.put(
  * GET /dashboard/venues/:venueId/stores-analysis/org-tpv-defaults/stats
  * Returns: Terminal counts per venue in the org
  */
-router.get('/org-tpv-defaults/stats', orgAttendanceAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/org-tpv-defaults/stats', orgAttendanceReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)

@@ -121,7 +121,7 @@ describe('guardia: ninguna lectura de la cadena queda abierta a cualquier emplea
   it.each(DEL_DUENO)('🔴 GET %s: sigue pidiendo dueño en su propio candado', ruta => {
     const candados = capas.find(c => c.route?.methods.get && c.route.path === ruta).route.stack.map((c: any) => c.handle)
     if (ruta === '/org-goals') expect(candados.map((c: any) => c.permiso)).toContain('goals:org-manage')
-    else expect(candados.length).toBeGreaterThanOrEqual(4)
+    else expect(candados.map((c: any) => c.name)).toContain('soloLaDuenaDelNegocioLee')
   })
 })
 

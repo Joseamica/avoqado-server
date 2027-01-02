@@ -202,7 +202,7 @@ describe.each(CASOS)('%s', (_nombre, caso) => {
     const salen = { centro: esperado.centro, norte: esperado.lasDemas, sur: esperado.lasDemas }
     const puestoEn = (id: string) => enEste.find(v => v.id === id)?.role ?? null
     expect({ centro: puestoEn(centro), norte: puestoEn(norte), sur: puestoEn(sur) }).toEqual(salen)
-    // El puesto de la sesión: dueña si lo es de algo, de aquí o de su otro negocio.
-    if (esperado.centro === OWNER || caso.duenaEnOtro) expect(user.role).toBe(OWNER)
+    // El puesto de la sesión: dueña si lo es de algo, de aquí o de su otro negocio, y si no, no.
+    expect(user.role === OWNER).toBe(esperado.centro === OWNER || !!caso.duenaEnOtro)
   })
 })
