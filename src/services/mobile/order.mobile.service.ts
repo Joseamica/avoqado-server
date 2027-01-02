@@ -1671,9 +1671,15 @@ export async function juzgarDescuentosDeRenglonEnTx(
     return discount && discount.type !== 'COMP' && !pideAprobacionDeGerente(discount) ? [{ renglon, discount }] : []
   })
   if (aMano.length === 0) return juicio
-  const sugeridos = await tx.upsellRule.findMany({
-    where: { venueId, status: 'ACTIVE', linkedDiscountId: { in: [...new Set(aMano.map(r => r.discount.id))] } },
-    select: { suggestedProductId: true, linkedDiscountId: true },
+  const sugeridos = await tx.upsellRule.groupBy({
+    by: ['suggestedProductId', 'linkedDiscountId'],
+    where: {
+      venueId,
+      status: 'ACTIVE',
+      OR: aMano.flatMap(({ renglon, discount }) =>
+        renglon.productId ? [{ suggestedProductId: renglon.productId, linkedDiscountId: discount.id }] : [],
+      ),
+    },
   })
   // Un renglón partido lleva el mismo código en sus dos mitades: se reclama una vez.
   const reclamos = new Map<string, ReclamoDelPinDeCuenta>()
