@@ -189,6 +189,7 @@ beforeEach(() => {
     )) as any)
   prismaMock.venue.findMany.mockResolvedValue([{ id: VA }, { id: VB }] as any)
   prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 2 } as any)
+  prismaMock.staffVenue.upsert.mockImplementation((({ create }: any) => Promise.resolve({ pin: null, ...create })) as any)
   prismaMock.staff.findUnique.mockResolvedValue({ active: true } as any)
   prismaMock.staff.update.mockResolvedValue({} as any)
   prismaMock.activityLog.findMany.mockResolvedValue([] as any)

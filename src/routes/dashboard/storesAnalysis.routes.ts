@@ -29,7 +29,7 @@ import { updateOrgTpvDefaultsSchema } from '../../schemas/dashboard/tpv.schema'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { soloElDuenoDeLaOrgCambia } from '../../middlewares/soloElDuenoDeLaOrgCambiaAjustesDeLaOrg.middleware'
 import { esSupervisorOMasDeLaOrganizacion, MENSAJE_SE_REQUIERE_SUPERVISOR } from '../../services/access/supervisorDeLaOrganizacion'
-import { revisarCambioDeSucursales } from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
+import { puestoAlDarle, revisarCambioDeSucursales } from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
 import { assertCanAddSeatsBulk, lockSeatCap } from '../../services/access/seatCap.service'
 import { StaffRole } from '@prisma/client'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
@@ -1041,9 +1041,9 @@ router.patch(
       const toAdd = validVenueIds.filter(id => !currentActiveIds.has(id))
       const toRemove = Array.from(currentActiveIds).filter(id => !requestedIds.has(id))
 
-      // Get the user's role from the requesting venue (use as default for new assignments)
-      const currentVenueAssignment = currentAssignments.find(a => a.venueId === venueId)
-      const defaultRole = currentVenueAssignment?.role || 'VIEWER'
+      // Una tienda que nunca tuvo nace con su puesto de la sucursal de la petición; la que ya tuvo conserva el suyo (hz:52db422d:D4).
+      const rolNuevo = puestoAlDarle(currentAssignments, venueId, StaffRole.VIEWER)
+      const puestoEn = (id: string) => puestoAlDarle(currentAssignments, id, rolNuevo)
 
       // ── Quién puede tocar a quién (todo ANTES de escribir) — las MISMAS reglas que la puerta de la org ──
       // El nivel del que actúa por su sucursal: el rol que `checkPermission` resolvió en ESTA sucursal.
@@ -1054,39 +1054,50 @@ router.patch(
         nivelDelActorEnSucursal: ROLE_HIERARCHY[(req as any).resolvedRole as keyof typeof ROLE_HIERARCHY] ?? 0,
         filasDelObjetivo: currentAssignments,
         sucursalesPedidas: validVenueIds,
-        rolQueSeDa: defaultRole,
+        rolNuevo,
       })
       if (rechazo) return res.status(rechazo.status).json(rechazo.body)
 
       // Add new venue assignments. Cada sucursal que se le da ocupa un lugar de su plan: se cuenta y se escribe bajo el candado
       // del tope, como invitar (hz:6aeee04e:D1). Si una está llena, 403 SEAT_CAP_REACHED y no se le da ninguna.
       // Sin sucursales que dar no se abre transacción (Codex r1 #7). ponytail: 15 s para ~40 sucursales en serie.
-      if (toAdd.length)
-        await withDeadlockRetry(
-          async tx => {
-            await lockSeatCap(tx, toAdd)
-            // Con el candado: la que mientras tanto ya quedó activa (otra pestaña guardó lo mismo) ya tiene su lugar y no se cuenta
-            // otra vez (Codex r1 #4).
-            const yaActivas = await tx.staffVenue.findMany({
-              where: { staffId, venueId: { in: toAdd }, active: true },
-              select: { venueId: true },
-              take: toAdd.length,
-            })
-            const ganan = toAdd.filter(id => !yaActivas.some(f => f.venueId === id))
-            if (defaultRole !== StaffRole.SUPERADMIN) await assertCanAddSeatsBulk(ganan, { db: tx })
-            for (const addVenueId of toAdd) {
-              await tx.staffVenue.upsert({
-                where: { staffId_venueId: { staffId, venueId: addVenueId } },
-                update: { active: true, role: defaultRole },
-                create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
+      const filas = !toAdd.length
+        ? []
+        : await withDeadlockRetry(
+            async tx => {
+              await lockSeatCap(tx, toAdd)
+              // Con el candado: la que mientras tanto ya quedó activa (otra pestaña guardó lo mismo) ya tiene su lugar y no se cuenta
+              // otra vez (Codex r1 #4).
+              const yaActivas = await tx.staffVenue.findMany({
+                where: { staffId, venueId: { in: toAdd }, active: true },
+                select: { venueId: true },
+                take: toAdd.length,
               })
-            }
-          },
-          // Un bloqueo mutuo con «Desactivar»/«Activar» (apartan las fichas en otro orden) se repite (Codex r2 #2 y #3).
-          { etiqueta: 'store-team-venues', timeout: 15_000 },
-        )
-      for (const addVenueId of toAdd) {
+              const ganan = toAdd.filter(id => !yaActivas.some(f => f.venueId === id))
+              await assertCanAddSeatsBulk(
+                ganan.filter(id => puestoEn(id) !== StaffRole.SUPERADMIN),
+                { db: tx },
+              )
+              const escritas = []
+              for (const addVenueId of toAdd) {
+                escritas.push(
+                  await tx.staffVenue.upsert({
+                    where: { staffId_venueId: { staffId, venueId: addVenueId } },
+                    update: { active: true }, // sin `role`: conserva el suyo, y el que alguien le haya cambiado a la vez
+                    create: { staffId, venueId: addVenueId, role: puestoEn(addVenueId), active: true },
+                  }),
+                )
+              }
+              return escritas
+            },
+            // Un bloqueo mutuo con «Desactivar»/«Activar» (apartan las fichas en otro orden) se repite (Codex r2 #2 y #3).
+            { etiqueta: 'store-team-venues', timeout: 15_000 },
+          )
+      const addedRoles: Array<{ venueId: string; venueName: string; role: StaffRole }> = [] // para que la pantalla diga con qué puesto quedó
+      for (const [i, addVenueId] of toAdd.entries()) {
+        const { role } = filas[i]
         const venueName = orgVenues.find(v => v.id === addVenueId)?.name || addVenueId
+        addedRoles.push({ venueId: addVenueId, venueName, role })
         logAction({
           staffId: authContext?.userId || null,
           venueId: addVenueId,
@@ -1094,7 +1105,7 @@ router.patch(
           action: 'VENUE_ASSIGNED',
           entity: 'Staff',
           entityId: staffId,
-          data: { venueId: addVenueId, venueName, role: defaultRole, fromVenueId: venueId },
+          data: { venueId: addVenueId, venueName, role, fromVenueId: venueId },
         })
       }
 
@@ -1123,7 +1134,7 @@ router.patch(
 
       res.json({
         success: true,
-        data: { added: toAdd.length, removed: toRemove.length },
+        data: { added: toAdd.length, removed: toRemove.length, addedRoles },
       })
     } catch (error) {
       next(error)
