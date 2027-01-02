@@ -96,13 +96,17 @@ export async function getTerminalForOrg(orgId: string, terminalId: string) {
   // Fetch full terminal details
   const fullTerminal = await prisma.terminal.findUnique({
     where: { id: terminalId },
-    include: {
-      venue: { select: { id: true, name: true, slug: true } },
-      healthMetrics: { take: 1, orderBy: { createdAt: 'desc' }, select: { healthScore: true } },
-    },
+    include: { venue: { select: { id: true, name: true, slug: true } } },
   })
+  if (!fullTerminal) return null
 
-  return fullTerminal ? toDeviceManagementDto(fullTerminal) : fullTerminal
+  // Su última calificación ya vive en la terminal: la escribe el mismo latido. Pedirla a `TerminalHealth`, que guarda uno cada pocos minutos y
+  // nadie borra, recorría el historial de todas las terminales. `healthMetrics` conserva la forma con que ya se devolvía.
+  const { latestHealthScore } = fullTerminal
+  return toDeviceManagementDto({
+    ...fullTerminal,
+    healthMetrics: latestHealthScore == null ? [] : [{ healthScore: latestHealthScore }],
+  })
 }
 
 /**

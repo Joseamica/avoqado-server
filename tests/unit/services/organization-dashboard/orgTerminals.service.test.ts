@@ -124,7 +124,7 @@ describe('OrgTerminals Service', () => {
         .mockResolvedValueOnce(mockTerminal) // validateTerminalInOrg
         .mockResolvedValueOnce({
           ...mockTerminal,
-          healthMetrics: [{ healthScore: 90 }],
+          latestHealthScore: 90,
         }) // getTerminalForOrg full fetch
 
       const result = await getTerminalForOrg(orgId, terminalId)
@@ -145,7 +145,7 @@ describe('OrgTerminals Service', () => {
         customerDisplayInverted: true,
         customerDisplayRequest: { requestId: 'request-1', desiredInverted: false },
         customerDisplayRequestVersion: 3,
-        healthMetrics: [{ healthScore: 90 }],
+        latestHealthScore: 90,
       }
       prismaMock.terminal.findUnique.mockResolvedValueOnce(orgScoped).mockResolvedValueOnce(orgScoped)
 
@@ -292,7 +292,7 @@ describe('OrgTerminals Service', () => {
         customerDisplayRequest: request,
         customerDisplayRequestVersion: 9,
         venue: { id: venueId, name: 'Store A', slug: 'store-a', organizationId: orgId },
-        healthMetrics: [{ healthScore: 90 }],
+        latestHealthScore: 90,
         ...testCase.facts,
       }
 
