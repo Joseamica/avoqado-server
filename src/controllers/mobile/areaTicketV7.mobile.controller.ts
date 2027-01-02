@@ -120,6 +120,15 @@ export async function getScaleSettings(req: Request, res: Response, next: NextFu
   }
 }
 
+/** D27: lo que la sesión y la caja dicen para juzgar un descuento puesto a mano en un producto (`juzgarDescuentosDeRenglonEnTx`). */
+async function permisoDelRenglon(req: Request, renglones: any[]) {
+  return {
+    descuentoConPermisoPropio: renglones.some(r => !!r?.discountId) && (await tienePermisoEnVenue(req, 'discounts:apply')),
+    descuentoDeRenglonConPin: req.body?.descuentoDeRenglonConPin === true,
+    ...(typeof req.body?.ventaDelDescuento === 'string' ? { ventaDelDescuento: req.body.ventaDelDescuento as string } : {}),
+  }
+}
+
 export async function issue(req: Request, res: Response, next: NextFunction) {
   try {
     const ticket = await service.issueAreaTicket(req.params.venueId, {
@@ -136,6 +145,7 @@ export async function issue(req: Request, res: Response, next: NextFunction) {
         req,
         Array.isArray(req.body?.lines) && req.body.lines.some((line: any) => !!line.discountId),
       ),
+      ...(await permisoDelRenglon(req, Array.isArray(req.body?.lines) ? req.body.lines : [])),
       performedBy: req.authContext?.userId,
     })
     return success(res, { ticket }, 201)
@@ -235,6 +245,7 @@ export async function materialize(req: Request, res: Response, next: NextFunctio
         req,
         renglones.some(item => !!item?.discountId || item?.adjustedUnitPrice != null),
       ),
+      ...(await permisoDelRenglon(req, renglones)),
       performedBy: req.authContext?.userId,
       source: origenDelCobro(req.body?.source),
       customerName: req.body?.customerName,
