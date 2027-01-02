@@ -152,6 +152,6 @@ it('hz:2d85d6fc:D24: en la lista un combo cuenta como un producto, igual que en 
   expect((await listOrders('v1', { page: 1, pageSize: 20 })).data[0].itemCount).toBe(2)
   expect((prismaMock.order.findMany as jest.Mock).mock.calls[0][0].include._count.select).toEqual({
     items: { where: { orderPromotionId: null } },
-    promotions: true,
+    promotions: { where: { items: { some: {} } } },
   })
 })

@@ -1181,7 +1181,7 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
         },
         // Un combo cuenta como un producto, igual que en el detalle y en el carrito (hz:2d85d6fc:D24).
         _count: {
-          select: { items: { where: { orderPromotionId: null } }, promotions: true },
+          select: { items: { where: { orderPromotionId: null } }, promotions: { where: { items: { some: {} } } } },
         },
         // hz:15ec4b14:D20: de quién es la cuenta, como en «Cuentas por cobrar» de la terminal. Sólo el nombre.
         customer: { select: { firstName: true, lastName: true } },
