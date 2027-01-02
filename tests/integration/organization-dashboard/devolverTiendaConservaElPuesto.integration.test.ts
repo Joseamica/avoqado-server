@@ -121,3 +121,13 @@ it('sin ninguna activa, una sucursal que nunca tuvo toma el puesto de una apagad
   expect(res.status).toBe(200)
   expect(await fichas()).toEqual({ b: 'CASHIER apagada', c: 'CASHIER activa' })
 })
+
+it('🔴 la bajaron sólo en una sucursal: al devolverle la otra no recupera el puesto de antes', async () => {
+  await guardar('venues', { venueIds: [v.b] }) // le quitan A, donde era gerente
+  await prisma.staffVenue.updateMany({ where: { staffId: persona, venueId: v.b }, data: { role: 'WAITER' } }) // «Equipo» de B escribe sólo esa ficha
+
+  const res = await guardar('venues', { venueIds: [v.a, v.b] })
+
+  expect(res.body.data.addedRoles).toEqual([expect.objectContaining({ venueId: v.a, role: 'WAITER' })])
+  expect(await fichas()).toEqual({ a: 'WAITER activa', b: 'WAITER activa' })
+})

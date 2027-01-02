@@ -29,7 +29,11 @@ import { updateOrgTpvDefaultsSchema } from '../../schemas/dashboard/tpv.schema'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { soloElDuenoDeLaOrgCambia } from '../../middlewares/soloElDuenoDeLaOrgCambiaAjustesDeLaOrg.middleware'
 import { esSupervisorOMasDeLaOrganizacion, MENSAJE_SE_REQUIERE_SUPERVISOR } from '../../services/access/supervisorDeLaOrganizacion'
-import { puestoAlDarle, revisarCambioDeSucursales } from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
+import {
+  alPrenderFicha,
+  puestoAlDarle,
+  revisarCambioDeSucursales,
+} from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
 import { assertCanAddSeatsBulk, lockSeatCap } from '../../services/access/seatCap.service'
 import { StaffRole } from '@prisma/client'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
@@ -1041,7 +1045,7 @@ router.patch(
       const toAdd = validVenueIds.filter(id => !currentActiveIds.has(id))
       const toRemove = Array.from(currentActiveIds).filter(id => !requestedIds.has(id))
 
-      // Una tienda que nunca tuvo nace con su puesto de la sucursal de la petición; la que ya tuvo conserva el suyo (hz:52db422d:D4).
+      // Una tienda que nunca tuvo nace con su puesto de la sucursal de la petición; la que ya tuvo vuelve con el suyo (hz:52db422d:D4).
       const rolNuevo = puestoAlDarle(currentAssignments, venueId, StaffRole.VIEWER)
       const puestoEn = (id: string) => puestoAlDarle(currentAssignments, id, rolNuevo)
 
@@ -1083,7 +1087,7 @@ router.patch(
                 escritas.push(
                   await tx.staffVenue.upsert({
                     where: { staffId_venueId: { staffId, venueId: addVenueId } },
-                    update: { active: true }, // sin `role`: conserva el suyo, y el que alguien le haya cambiado a la vez
+                    update: alPrenderFicha(currentAssignments, addVenueId, rolNuevo),
                     create: { staffId, venueId: addVenueId, role: puestoEn(addVenueId), active: true },
                   }),
                 )

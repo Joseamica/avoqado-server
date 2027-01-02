@@ -24,7 +24,11 @@ import { canAssignRole, ROLE_HIERARCHY } from '../../lib/permissions'
 import { validateRequest } from '../../middlewares/validation'
 import { updateOrgTpvDefaultsSchema } from '../../schemas/dashboard/tpv.schema'
 import { PIN_ERROR_MESSAGE, motivoPinNuevoInvalido } from '../../schemas/common/pin.schema'
-import { puestoAlDarle, revisarCambioDeSucursales } from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
+import {
+  alPrenderFicha,
+  puestoAlDarle,
+  revisarCambioDeSucursales,
+} from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
 import { assertCanAddSeatsBulk, lockSeatCap } from '../../services/access/seatCap.service'
 
 const router = Router({ mergeParams: true })
@@ -889,7 +893,7 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
     const toRemove = Array.from(currentActiveIds).filter(id => !requestedIds.has(id))
 
     // Una tienda que nunca tuvo nace con el puesto de otra ficha suya: una activa o, si le quitaron todas, una apagada (es el que enseña
-    // «Usuarios»). La que ya tuvo conserva el suyo: `puestoAlDarle` (hz:52db422d:D4).
+    // «Usuarios»). La que ya tuvo vuelve con el suyo: `puestoAlDarle` (hz:52db422d:D4).
     const rolNuevo = (currentAssignments.find(a => a.active) ?? currentAssignments[0])?.role ?? StaffRole.VIEWER
     const puestoEn = (id: string) => puestoAlDarle(currentAssignments, id, rolNuevo)
 
@@ -977,7 +981,7 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
               escritas.push(
                 await tx.staffVenue.upsert({
                   where: { staffId_venueId: { staffId, venueId: addVenueId } },
-                  update: { active: true }, // sin `role`: conserva el suyo, y el que alguien le haya cambiado a la vez
+                  update: alPrenderFicha(currentAssignments, addVenueId, rolNuevo),
                   create: { staffId, venueId: addVenueId, role: puestoEn(addVenueId), active: true },
                   omit: { pin: false },
                 }),

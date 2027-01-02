@@ -36,16 +36,30 @@ const rechazo = (status: RechazoDeSucursales['status'], error: string, message: 
   body: { success: false, error, message },
 })
 
+type Ficha = { venueId: string; role: StaffRole; active: boolean }
+
 /**
  * El puesto con que queda en una sucursal que se le da: el que su ficha de ahí ya guardaba, aunque esté apagada (quitarle la sucursal no se
  * lo borra); `rolNuevo`, sólo si nunca tuvo ficha ahí. Antes se pisaba, y quitarle todas y devolvérselas la dejaba de «Sólo consulta»
  * (hz:52db422d:D4).
+ *
+ * Nunca por encima del puesto más alto que tiene HOY en sus fichas activas: bajarla de puesto en una sucursal, o reinvitarla con menos, no
+ * toca sus fichas apagadas, y devolverle otra le regresaba el puesto de antes.
  */
-export const puestoAlDarle = (
-  filas: ReadonlyArray<{ venueId: string; role: StaffRole }>,
-  venueId: string,
-  rolNuevo: StaffRole,
-): StaffRole => filas.find(f => f.venueId === venueId)?.role ?? rolNuevo
+export const puestoAlDarle = (filas: readonly Ficha[], venueId: string, rolNuevo: StaffRole): StaffRole => {
+  const guardado = filas.find(f => f.venueId === venueId)?.role
+  if (!guardado) return rolNuevo
+  const deHoy = filas.filter(f => f.active).map(f => f.role)
+  if (!deHoy.length) return guardado
+  const tope = deHoy.reduce((alto, r) => (ROLE_HIERARCHY[r] > ROLE_HIERARCHY[alto] ? r : alto))
+  return ROLE_HIERARCHY[guardado] > ROLE_HIERARCHY[tope] ? tope : guardado
+}
+
+/** Lo que se escribe al prender una ficha que ya existía: su puesto sólo si baja; si no, se respeta el que alguien le haya cambiado a la vez. */
+export const alPrenderFicha = (filas: readonly Ficha[], venueId: string, rolNuevo: StaffRole): { active: true; role?: StaffRole } => {
+  const puesto = puestoAlDarle(filas, venueId, rolNuevo)
+  return filas.some(f => f.venueId === venueId && f.role !== puesto) ? { active: true, role: puesto } : { active: true }
+}
 
 const nivelEnLaOrg = (rolDeOrg?: string | null) =>
   rolDeOrg === 'OWNER' ? ROLE_HIERARCHY.OWNER : rolDeOrg === 'ADMIN' ? ROLE_HIERARCHY.ADMIN : 0
@@ -58,7 +72,7 @@ export async function revisarCambioDeSucursales(p: {
   /** El nivel del que actúa por su sucursal (p. ej. el rol que `checkPermission` resolvió en la sucursal de la petición). */
   nivelDelActorEnSucursal: number
   /** Las filas `StaffVenue` de la persona en las sucursales de la org, activas o apagadas. */
-  filasDelObjetivo: ReadonlyArray<{ venueId: string; role: StaffRole; active: boolean }>
+  filasDelObjetivo: readonly Ficha[]
   /** Las sucursales que quedarían, ya filtradas a las de la org. */
   sucursalesPedidas: readonly string[]
   /** El rol con que la puerta da de alta una sucursal que la persona nunca tuvo (ver `puestoAlDarle`). */

@@ -112,8 +112,10 @@ const SUCURSAL: Array<{ staffId: string; venueId: string; role: string; active: 
   { staffId: 'sin-tiendas', venueId: VB, role: 'CASHIER', active: false },
   { staffId: 'cajero-a-exgerente-b', venueId: VA, role: 'CASHIER', active: true },
   { staffId: 'cajero-a-exgerente-b', venueId: VB, role: 'MANAGER', active: false },
-  { staffId: 'cajero-a-exadmin-b', venueId: VA, role: 'CASHIER', active: true },
-  { staffId: 'cajero-a-exadmin-b', venueId: VB, role: 'ADMIN', active: false },
+  { staffId: 'gerente-a-excajero-b', venueId: VA, role: 'MANAGER', active: true },
+  { staffId: 'gerente-a-excajero-b', venueId: VB, role: 'CASHIER', active: false },
+  { staffId: 'excajero-a-exadmin-b', venueId: VA, role: 'CASHIER', active: false },
+  { staffId: 'excajero-a-exadmin-b', venueId: VB, role: 'ADMIN', active: false },
   { staffId: 'excajero-a', venueId: VA, role: 'CASHIER', active: false }, // sin ninguna activa, y nunca tuvo B
   { staffId: 'super-a-excajero-b', venueId: VA, role: 'SUPERADMIN', active: true },
   { staffId: 'super-a-excajero-b', venueId: VB, role: 'CASHIER', active: false },
@@ -128,7 +130,15 @@ const ORGANIZACION: Array<{ staffId: string; role: string; isActive: boolean }> 
     role: 'MEMBER',
     isActive: true,
   })), // hz:4f44541a:D5
-  ...['sin-tiendas', 'cajero-a-exgerente-b', 'cajero-a-exadmin-b', 'excajero-a', 'super-a-excajero-b', 'sin-fichas'].map(staffId => ({
+  ...[
+    'sin-tiendas',
+    'gerente-a-excajero-b',
+    'cajero-a-exgerente-b',
+    'excajero-a-exadmin-b',
+    'excajero-a',
+    'super-a-excajero-b',
+    'sin-fichas',
+  ].map(staffId => ({
     staffId,
     role: 'MEMBER',
     isActive: true,
@@ -871,11 +881,19 @@ describe('devolverle una tienda le regresa el puesto que tenía ahí (hz:52db422
       ])
     })
 
-    it('🔴 le devuelven sólo B, donde era gerente: no toma el puesto de cajero que tiene en A', async () => {
+    it('🔴 gerente en A, le devuelven B donde era cajero: vuelve de cajero, no sube a gerente', async () => {
+      const res = await cambiar('dueno-org', 'gerente-a-excajero-b', [VA, VB])
+
+      expect(res.status).toBe(200)
+      expect(quedo()).toEqual({ [VB]: 'CASHIER' })
+    })
+
+    it('🔴 hoy es cajero en A y en B fue gerente (lo bajaron, o lo reinvitaron con menos): B no le regresa el puesto de antes', async () => {
       const res = await cambiar('dueno-org', 'cajero-a-exgerente-b', [VA, VB])
 
       expect(res.status).toBe(200)
-      expect(quedo()).toEqual({ [VB]: 'MANAGER' })
+      expect(quedo()).toEqual({ [VB]: 'CASHIER' })
+      expect(res.body.data.addedRoles).toEqual([{ venueId: VB, venueName: 'Tienda B', role: 'CASHIER' }])
     })
 
     it('al prender una ficha no escribe el puesto: si alguien lo cambió a la vez, manda ese cambio', async () => {
@@ -919,7 +937,7 @@ describe('devolverle una tienda le regresa el puesto que tenía ahí (hz:52db422
     ['el gerente de A no revive a quien era ADMIN en B', 'gerente'],
     ['ni quien es ADMIN en A y gerente en B (en B quedaría arriba de él)', 'admin-a-gerente-b'],
   ])('🔴 %s → 403 y nada escrito', async (_l, actor) => {
-    const res = await cambiarSucursales(actor, 'cajero-a-exadmin-b', [VA, VB])
+    const res = await cambiarSucursales(actor, 'excajero-a-exadmin-b', [VA, VB])
 
     expect(res.status).toBe(403)
     expect(res.body.error).toBe('role_above')
