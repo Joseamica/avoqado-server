@@ -478,6 +478,17 @@ it('el alta de proveedores concurrente no duplica variantes de mayúsculas y con
     expect(await prisma.supplier.count({ where: { venueId, name: { equals: name, mode: 'insensitive' } } })).toBe(1)
     await Promise.all(auditWrites.splice(0))
     expect(await prisma.activityLog.count({ where: { venueId, staffId, entityId: id, action: 'SUPPLIER_CREATED' } })).toBe(1)
+    // hz:ca90a0aa:D3: borrado, el conector lo deja dar de alta otra vez (antes: «ya existe» y no salía en ninguna lista).
+    expect((await c.call('create_supplier', { venueId, name })).data).toMatchObject({
+      ok: false,
+      existingSupplier: { id, archived: false },
+    })
+    await prisma.supplier.update({ where: { id }, data: { deletedAt: new Date(), active: false } })
+    const otraVez = (await c.call('create_supplier', { venueId, name })).data!
+    expect(
+      (await c.call('create_supplier', { ...otraVez.confirmationArguments, confirm: true, confirmationToken: otraVez.confirmationToken }))
+        .data,
+    ).toMatchObject({ ok: true, supplier: { id, name } })
     await prisma.supplier.createMany({
       data: Array.from({ length: 105 }, (_, i) => ({ venueId, name: `FULLTEST-Página-${String(i).padStart(3, '0')}` })),
     })

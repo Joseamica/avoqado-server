@@ -2,7 +2,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
 import { UpdatePurchaseOrderSchema } from '@/schemas/dashboard/inventory.schema'
 import { createPurchaseOrder, updatePurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
-import { createSupplier } from '@/services/dashboard/supplier.service'
+import { createSupplier, deleteSupplier } from '@/services/dashboard/supplier.service'
 
 // D56 (hz:77bc0e80:D56): pulido de Compras.
 describe('Pulido de Compras (D56)', () => {
@@ -41,6 +41,55 @@ describe('Pulido de Compras (D56)', () => {
     await alta(venueId, name)
 
     await expect(alta(venueId, name.toUpperCase())).rejects.toMatchObject({ code: 'SUPPLIER_NAME_ALREADY_EXISTS' })
+  })
+
+  // hz:ca90a0aa:D3: el nombre es único contando a los borrados, y un borrado no sale en ninguna lista.
+  it.each([
+    ['el mismo nombre', (n: string) => n],
+    ['otras mayúsculas', (n: string) => n.toUpperCase()],
+  ])('un proveedor borrado regresa al darlo de alta con %s, sólo con los datos escritos ahora', async (_, escribir) => {
+    const { venueId, staffId, sufijo } = await negocio()
+    const nombre = `Cafetales ${sufijo}`
+    const viejo = await createSupplier(venueId, {
+      name: nombre,
+      country: 'US',
+      leadTimeDays: 9,
+      email: 'viejo@proveedor.test',
+      taxId: 'XAXX010101000',
+      minimumOrder: 900,
+      notes: 'nota vieja',
+    })
+    await deleteSupplier(venueId, viejo.id, staffId)
+
+    const nuevo = await createSupplier(venueId, {
+      name: escribir(nombre),
+      country: 'MX',
+      leadTimeDays: 3,
+      phone: '5511112222',
+      email: undefined,
+    })
+
+    expect(nuevo).toMatchObject({ id: viejo.id, name: escribir(nombre), phone: '5511112222', country: 'MX', leadTimeDays: 3 })
+    expect(nuevo).toMatchObject({
+      active: true,
+      deletedAt: null,
+      deletedBy: null,
+      email: null,
+      taxId: null,
+      minimumOrder: null,
+      notes: null,
+    })
+    expect(await prisma.supplier.count({ where: { venueId } })).toBe(1)
+  })
+
+  it('con uno borrado y otro vivo del mismo nombre, el vivo manda: sigue repetido y el borrado no regresa', async () => {
+    const { venueId, staffId, sufijo } = await negocio()
+    const borrado = await alta(venueId, `Molino ${sufijo}`)
+    await deleteSupplier(venueId, borrado.id, staffId)
+    await prisma.supplier.create({ data: { venueId, name: `MOLINO ${sufijo}`.toUpperCase() } })
+
+    await expect(alta(venueId, `Molino ${sufijo}`)).rejects.toMatchObject({ code: 'SUPPLIER_NAME_ALREADY_EXISTS' })
+    expect((await prisma.supplier.findUniqueOrThrow({ where: { id: borrado.id } })).deletedAt).not.toBeNull()
   })
 
   // #6: borrar la nota o la fecha prevista en el panel sí las borra.
