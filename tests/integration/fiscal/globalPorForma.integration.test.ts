@@ -31,6 +31,7 @@ import { closedPeriodFor } from '@/services/fiscal/globalPeriod'
 import { ProviderHttpError } from '@/services/fiscal/providers/facturapi.provider'
 import { resolveFiscalProvider } from '@/services/fiscal/fiscalProvider.factory'
 import { encenderIvaPorProducto } from '../../__helpers__/iva-por-producto'
+import { esperarAQueAlguienEspereA, pidDe } from '../giftCards/sembrarTarjetasDeRegalo'
 
 const { isDisposableH1Url } = require('../../../scripts/h1-test-database.cjs')
 const database = new URL(process.env.TEST_DATABASE_URL ?? '')
@@ -409,7 +410,7 @@ describe('una factura global por forma de pago', () => {
         loadEmisor: leerCon(false),
         reserveCfdi: async (data: any, tx: any) => {
           naciendo()
-          await new Promise(listo => setTimeout(listo, 700))
+          await esperarAQueAlguienEspereA(await pidDe(tx)) // con un reloj, a veces la otra persona llegaba cuando ésta ya había terminado
           return tx.cfdi.create({ data })
         },
       },
