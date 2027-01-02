@@ -27,6 +27,7 @@ keywords:
   - 2x1
   - cupón en la mesa
   - cupón en mesas
+  - cupón de un grupo de clientes
 ---
 
 ## Antes de empezar
@@ -47,6 +48,7 @@ En una cuenta de *Mesas* el cupón se pone en *Acciones* › *Descuentos* › *C
 
 - Si el descuento del cupón ya no sale en la lista de descuentos, es a propósito: un descuento que tiene un código de cupón sólo se da con su código, aquí en *Cupones*. En una cuenta de *Mesas* se teclea en *Acciones* › *Descuentos* › *Cupón* (en una versión anterior del POS ese botón no está).
 - Si el código no es válido, debajo sale por qué; revisa que esté bien escrito y vigente. «Fuera de horario. Este cupón vale …»: su descuento tiene días u horas, y sólo entra en ese horario. Si dice que no tienes permiso, tu usuario no puede canjear cupones.
+- «Este cupón es sólo para un grupo de clientes. …»: elige primero al cliente en la venta o en la cuenta y vuelve a ponerlo. Si dice que el cliente no está en él, el dueño lo agrega en el panel, en *Clientes* › *Grupos de Clientes*. En una mesa, si cambias o quitas al cliente, ese cupón también se quita.
 - En *Mesas*, si dice «Este cupón ya está en la cuenta.», ya entró (por ejemplo, se tocó dos veces): revísalo en «Aplicados».
 - «Mesa 5: No se pudo confirmar. Revisa la cuenta», en el plano de *Mesas*: saliste de la mesa antes de que se validara. Ábrela: si el cupón no está en «Aplicados», ponlo otra vez.
 - En *Mesas*, si dice «Esta cuenta se está cobrando: aplica el cupón antes de cobrar.», primero pon el cupón y después cobra.

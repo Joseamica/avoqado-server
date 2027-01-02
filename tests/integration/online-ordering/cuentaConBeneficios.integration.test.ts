@@ -244,6 +244,7 @@ describe('D16 · cuentaConBeneficios', () => {
   describe('cupones de la tienda: lo mismo que la oferta (ofertaDeBeneficios.cupon)', () => {
     it.each<[string, Partial<Prisma.DiscountUncheckedCreateInput>, Partial<Prisma.CouponCodeUncheckedCreateInput>, boolean]>([
       ['vigente', {}, {}, true],
+      ['de un grupo de clientes (hz:2d85d6fc:D22)', { scope: 'CUSTOMER_GROUP' }, {}, true],
       ['el código vencido', {}, { validUntil: ayer() }, false],
       ['el descuento vencido y el código sin fecha', { validUntil: ayer() }, {}, false],
       ['el código con fecha propia que gana a la del descuento', { validUntil: ayer() }, { validUntil: manana() }, true],

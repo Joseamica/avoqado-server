@@ -300,6 +300,27 @@ describe('pedir sin caja prendida · tarea 3: POST /orders con modalidad y GET /
     expect((await guardadoDe(aTiempo))!.request).toMatchObject({ beneficios: { cupon: `MIER${RUN}` } })
   })
 
+  it('hz:2d85d6fc:D22 · AL_LLEGAR con el cupón de un grupo: a quien no está en él, 409 y no se guarda; a su gente, sí', async () => {
+    const vista: Vista = (await info()).alLlegar
+    const clienta = siguienteClienta()
+    const grupo = await prisma.customerGroup.create({ data: { venueId: venueId!, name: `Empleados ${RUN}` } })
+    const discount = await prisma.discount.create({
+      data: { venueId: venueId!, name: 'Empleados', type: 'PERCENTAGE', value: 10, scope: 'CUSTOMER_GROUP', customerGroupId: grupo.id },
+    })
+    await prisma.couponCode.create({ data: { discountId: discount.id, code: `GRUPO${RUN}` } })
+    const conCupon = cuerpo(vista, { beneficios: { cupon: `GRUPO${RUN}` } })
+
+    const key = llave()
+    const fuera = await pedir(key, conCupon, clienta)
+    expect([fuera.status, fuera.body.code]).toEqual([409, 'PRICE_CHANGED'])
+    expect(await guardadoDe(key)).toBeNull()
+
+    await prisma.customer.update({ where: { id: clienta.id }, data: { customerGroupId: grupo.id } })
+    const suya = llave()
+    expect((await pedir(suya, conCupon, clienta)).status).toBe(201)
+    expect((await guardadoDe(suya))!.request).toMatchObject({ beneficios: { cupon: `GRUPO${RUN}` } })
+  })
+
   it('AL_LLEGAR con CARD_ONLINE sin la ventana que vio: error de validación por HTTP y no se guarda nada', async () => {
     const vista = (await info()).alLlegar
     const key = llave()

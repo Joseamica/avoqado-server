@@ -5676,9 +5676,10 @@ export async function removeOrderDiscountInTransaction(
  * premio de referidos y su cupón dado sin código (`descuentoDeOtraClientaWhere`, leído con el catálogo de hoy, como decidiría la caja
  * ahora) y sus canjes de puntos y de sellos (vuelven a ella). Lo de una acompañante se queda: sigue en la cuenta (Codex D1 r3 #2 y #3).
  * Cada fila sale por `removeOrderDiscountInTransaction` (devuelve su uso marcado, sus puntos o su premio y su impuesto, y recalcula). Lo
- * demás se queda, también lo que entró con su código. Con un pago recibido la cuenta ya no cambia sus descuentos (D1 «como Square»): si
- * lleva algo de la que sale, el cambio se rechaza. Una venta cerrada o cobrada es historia: no se toca (su cambio de dueña ya lo decide
- * `asegurarCambioDeClienteBajoCandado`). Se llama bajo el candado de la cuenta; un rechazo deshace también el cambio de titular.
+ * demás se queda, también lo que entró con su código, salvo el de un grupo que no es el de quien llega (hz:2d85d6fc:D22). Con un pago
+ * recibido la cuenta ya no cambia sus descuentos (D1 «como Square»): si lleva algo de la que sale, el cambio se rechaza. Una venta cerrada
+ * o cobrada es historia: no se toca (su cambio de dueña ya lo decide `asegurarCambioDeClienteBajoCandado`). Se llama bajo el candado de la
+ * cuenta; un rechazo deshace también el cambio de titular.
  * Devuelve lo quitado para el aviso y la bitácora, después del commit.
  */
 export async function quitarDescuentosDeOtraClientaEnTx(
@@ -5723,6 +5724,7 @@ async function descuentosDeOtraClientaPorQuitar(
   // titular de la cuenta, `applyOrderDiscountInTransaction`), así que las acompañantes no cuentan (Codex r5 #2 y r6 #1). Una promoción con
   // código que no está asignada a nadie (la de grupo de la tienda) no es de la clienta y se queda (Codex r5 #1). Lo que queda fuera
   // (asignación borrada con la cuenta abierta, promoción de grupo también asignada a la que sale) está en huecos extremadamente raros.
+  const grupoNuevo = await grupoDelCliente(tx, venueId, clienteNuevo)
   const [directas, sellos] = await Promise.all([
     tx.orderDiscount.findMany({
       where: {
@@ -5737,6 +5739,8 @@ async function descuentosDeOtraClientaPorQuitar(
             },
           },
           { loyaltyTransaction: { is: { customerId: clienteAnterior } } },
+          // hz:2d85d6fc:D22: y el código de un grupo que no es el de quien llega (con `null`, el de cualquiera).
+          { couponCodeId: { not: null }, discount: { customerGroupId: { not: grupoNuevo } } },
         ],
       },
       select: { id: true },

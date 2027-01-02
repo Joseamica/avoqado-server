@@ -17,6 +17,7 @@ keywords:
   - editar cupón
   - el descuento dice agotado
   - tope de usos
+  - cupón para un grupo de clientes
   - usos de más
 ---
 
@@ -39,6 +40,7 @@ Los cupones son para los negocios que tienen incluidas las promociones. Cada cup
 - El código lleva de 3 a 30 letras, números, guiones o guiones bajos; si no, sale el aviso debajo del campo.
 - Si sale «Error», el aviso trae la razón; si no la trae, dice «Ocurrió un error».
 - Si el *Descuento Padre* tiene días u horas, el cupón sólo entra en ese horario, con la hora del negocio: en la caja, la terminal y la tienda en línea. Si el cliente lo puso a tiempo y paga después, se le respeta.
+- Si el *Descuento Padre* es para un *Grupo de Clientes*, el código sólo le sirve a quien está en ese grupo: en la caja y en la terminal hay que elegir primero al cliente, y en la tienda en línea, entrar con su cuenta. Si el descuento no tiene un grupo elegido, o lo eliminaste, el código no le sirve a nadie.
 - *Usos Máximos* es el tope del cupón. El *Descuento Padre* puede tener además su propio tope (*Usos Totales Máximos* o *Usos Máximos por Cliente*): un descuento con tope no se puede usar en una venta con vales.
 - En *Promociones* › *Descuentos*, la columna *Usos* («3 / 100 usos») cuenta también las ventas del POS que llevan ese descuento. En una cuenta de *Mesas* el uso se gasta al aplicarlo y regresa si se quita o si la cuenta se anula sin cobrar. Una venta ya cobrada nunca se rechaza por el tope, así que el contador puede quedar arriba del máximo.
 - Si al crear sale «Error», aunque diga que ese código ya existe, no lo vuelvas a crear, tampoco con otro código: pudo quedar creado en un primer intento. Pide que lo revise una persona del equipo de Avoqado.

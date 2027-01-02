@@ -162,7 +162,7 @@
       ]
     },
     "android/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "95ab0b682a3b1464932c355d95178356fe0d4b3f57cd60e2b233e98dea144fec",
+      "sha256": "dbc5dd24e358908e4e631f3234c544a164093f0d010395cbc8923a4cf7a745df",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -1664,7 +1664,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/promociones/crear-o-editar-cupon": {
-      "sha256": "9f16116b8e668d301b2c166a7b76668f5ecd13d6af81e67a800ac3b88dcfef52",
+      "sha256": "39081d705a0ff6d50d23198a7f53d7720058d714b0f2baa92e3a2840caf783f4",
       "requiredPermissions": [
         "coupons:read"
       ],
@@ -2194,7 +2194,7 @@
       ]
     },
     "tpv/cobro/aplicar-descuento-o-cupon": {
-      "sha256": "0d48dde1bf340b0aace4d326c65cddb0ecedfbdf59b192c1cae1e075b51b2451",
+      "sha256": "a7a86383a585f6c18da8967dccbf31337f6f39b14774fcf794a116bbfbbdb525",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -2336,7 +2336,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "46547394d873f113701c51859274a756ac8363751bbc3471ea59a8e4c1d04eef",
+      "sha256": "6a30a9e681e56753cf00dcce7261e5e280ef42f9d1d3ace4584c1c0591220823",
       "requiredPermissions": [
         "discounts:apply"
       ],
@@ -2621,7 +2621,7 @@
       ]
     },
     "windows/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "35e40980de9e9ed0cdfc683a13cd0d029d567a203c4f06d926a474180571431f",
+      "sha256": "f011ad136f5ae24a53532a90fd9e886c44aff01bec341813ccfc9b895d894626",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
