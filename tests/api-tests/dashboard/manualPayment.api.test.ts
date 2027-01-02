@@ -155,7 +155,7 @@ describe('POST /api/v1/dashboard/venues/:venueId/payments/manual', () => {
     expect(res.body.success).toBe(true)
     expect(res.body.data.externalSource).toBe('BUQ')
     expect(res.body.data.id).toBe(PAYMENT_ID)
-    expect(enqueuePaymentCommissionInTxMock).toHaveBeenCalledWith(prismaMock, PAYMENT_ID)
+    expect(enqueuePaymentCommissionInTxMock).toHaveBeenCalledWith(prismaMock, PAYMENT_ID, undefined, { seRepite: false })
 
     // Persistence assertions — the service wrote the payment with externalSource
     // and marked the order PAID.
