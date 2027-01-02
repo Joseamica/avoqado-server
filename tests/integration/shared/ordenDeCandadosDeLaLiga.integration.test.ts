@@ -180,7 +180,7 @@ const huboInterbloqueo = () =>
   (logger.warn as jest.Mock).mock.calls.some(([m]) => typeof m === 'string' && /interbloqueo|deadlock/i.test(m))
 
 describe('🔴 R3-2: sin ciclos de candados en la atribución de la venta (Postgres real)', () => {
-  it('🔴 cruce B: las MÉTRICAS del cobro (con el cliente tomado) y la liga TPV (venta primero) no se interbloquean; las métricas no esperan a la liga', async () => {
+  it('🔴 cruce B: con el cliente tomado por las MÉTRICAS del cobro, la liga TPV guarda su vínculo sin esperarlas, y las dos terminan sin interbloqueo', async () => {
     const c = await cliente('Carla')
     const orderId = await venta()
     // Las métricas del cobro se detienen con `Customer FOR NO KEY UPDATE` tomado, justo antes de registrar la visita (que referencia la venta).
@@ -190,32 +190,12 @@ describe('🔴 R3-2: sin ciclos de candados en la atribución de la venta (Postg
     try {
       m = updateCustomerMetrics(c, 20, orderId, venueId!)
       const pidMetricas = await aTiempo(metricas.pid, 15_000, 'las métricas detenidas con el candado del cliente')
-      // La liga toma la venta y, al darle sus puntos, espera al cliente (lo tienen las métricas).
+      // La liga guarda su vínculo sin esperar a las métricas, y sólo se forma detrás de ellas al dar los puntos, ya sin la venta tomada.
       liga = addCustomerToOrder(venueId!, orderId, c, cajero, { otorgarLealtad: true, customerAttribution: actor })
-      const espera = await esperarBloqueado(prisma, { bloqueadoPor: [pidMetricas], consulta: /UPDATE[\s\S]*"Customer"/ })
-      expect(espera).not.toBeNull() // el cruce SÍ ocurrió: la liga, con la venta tomada, espera al cliente
-      const pidLiga = espera!.pid
-      // Se sueltan las métricas: registran la visita (referencia a la venta) SIN esperar a la liga. Se OBSERVA en
-      // `pg_stat_activity`, no por tiempos (la Mac compartida puede ir muy lenta): mientras terminan, su backend nunca espera a la
-      // liga. Una espera circular duraría al menos `deadlock_timeout` (1 s) antes de que Postgres la cortara: el vigía la ve.
-      let esperoALaLiga = false
-      let terminaron = false
-      const vigia = (async () => {
-        while (!terminaron) {
-          const filas = await prisma.$queryRaw<Array<{ bloqueadores: number[] }>>`
-            SELECT pg_blocking_pids(pid) AS bloqueadores FROM pg_stat_activity WHERE pid = ${pidMetricas} AND wait_event_type = 'Lock'`
-          if (filas.some(f => f.bloqueadores.map(Number).includes(pidLiga))) esperoALaLiga = true
-          await new Promise(r => setTimeout(r, 25))
-        }
-      })()
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pidMetricas], consulta: /Customer"/ })).not.toBeNull()
+      expect(await prisma.orderCustomer.count({ where: { orderId, customerId: c } })).toBe(1)
       metricas.soltar()
-      try {
-        await aTiempo(m, 15_000, 'las métricas terminan')
-      } finally {
-        terminaron = true
-        await vigia
-      }
-      expect(esperoALaLiga).toBe(false) // las métricas nunca esperaron a la liga: no hubo espera circular
+      await aTiempo(m, 15_000, 'las métricas terminan')
       await aTiempo(liga, 15_000, 'la liga termina')
     } finally {
       metricas.soltar()
