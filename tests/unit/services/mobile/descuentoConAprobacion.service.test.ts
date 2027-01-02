@@ -175,6 +175,7 @@ async function cuentaAbierta(db: ReturnType<typeof baseEnMemoria>) {
 
 // D1 (Codex r4 #1): «¿tiene abono?» lee los cobros registrados de la cuenta; sin cobros salvo que la prueba diga otra cosa.
 beforeEach(() => {
+  prismaMock.upsellRule.groupBy.mockResolvedValue([]) // D27: ningún producto trae un descuento de una sugerencia
   prismaMock.payment.groupBy.mockResolvedValue([] as never)
   prismaMock.terminalPaymentRequest.findFirst.mockResolvedValue(null)
 })

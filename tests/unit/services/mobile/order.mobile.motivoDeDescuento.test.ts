@@ -21,7 +21,6 @@ import { Decimal } from '@prisma/client/runtime/library'
 import { createOrderWithItems, type CreateOrderInput } from '@/services/mobile/order.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
-
 function playera(extra: Record<string, unknown> = {}) {
   return { id: 'prod-1', name: 'Playera', price: new Decimal(100), sku: 'PLY-1', categoryId: 'cat-1', category: { name: 'Ropa' }, ...extra }
 }
@@ -84,6 +83,7 @@ const descuento = (extra: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   jest.clearAllMocks()
+  prismaMock.upsellRule.groupBy.mockResolvedValue([]) // D27: ningún producto trae un descuento de una sugerencia
   prismaMock.orderAction = { create: jest.fn() }
   prismaMock.$transaction.mockImplementation(async (callback: any) => callback(prismaMock))
   prismaMock.staff.findUnique.mockResolvedValue({ id: 'staff-1', venueId: 'venue-1' })
