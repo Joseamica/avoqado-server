@@ -1,8 +1,8 @@
 {
   "pagina": "android/personal/checar-entrada-y-salida",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "9330d889284a941dfc3d5fd00b002a27ee4ca77b",
-  "version": "2.25.88 (en develop, sale en esa versión)",
+  "sourceRef": "1d24ff3bccbce126ccdbd70f527ae4f58b50c9ee",
+  "version": "develop de ANDROID del 2-ene-2027 (1d24ff3bc): sale en la 2.25.88",
   "pasos": [
     {
       "paso": 1,
@@ -13,19 +13,19 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt",
-      "linea": 66,
+      "linea": 64,
       "cita": "MainTab.MORE -> true"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 822,
+      "linea": 825,
       "cita": "label = \"Reloj checador\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 823,
+      "linea": 826,
       "cita": "onClick = { showTimeClock = true },"
     },
     {
@@ -177,17 +177,17 @@
     {
       "afirmacion": "«1 operación necesita revisión»",
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt",
-      "linea": 661
+      "linea": 657
     },
     {
       "afirmacion": "La sección «Checadas» de Operaciones por revisar",
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt",
-      "linea": 322
+      "linea": 323
     },
     {
       "afirmacion": "Sólo quien puede resolver ve «Reintentar» y «Descartar» en una checada",
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt",
-      "linea": 329
+      "linea": 330
     },
     {
       "afirmacion": "En una versión anterior, y en lo que aún pide internet: «Sin conexión. El reloj necesita internet…»",
@@ -199,7 +199,7 @@
     {
       "ruta": "Antes: «Reloj checador» se puede esconder en «Personalizar menú» de este aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 819
+      "linea": 822
     },
     {
       "ruta": "Antes: la entrada «Personalizar menú» de Más",
@@ -209,27 +209,27 @@
     {
       "ruta": "El servidor identifica por PIN, sin permiso: identify",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 1325
+      "linea": 1807
     },
     {
       "ruta": "El servidor identifica por PIN, sin permiso: clock-in",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 1366
+      "linea": 1941
     },
     {
       "ruta": "El servidor identifica por PIN, sin permiso: clock-out",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 1405
+      "linea": 1980
     },
     {
       "ruta": "El servidor identifica por PIN, sin permiso: break/start",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 1414
+      "linea": 1989
     },
     {
       "ruta": "El servidor identifica por PIN, sin permiso: break/end",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 1423
+      "linea": 2001
     },
     {
       "ruta": "Problema: otra persona identificada → Cambiar usuario",
@@ -249,12 +249,12 @@
     {
       "ruta": "«Este aparato todavía no está dado de alta…»: el servidor revisa el PIN sólo desde un aparato de la sucursal",
       "archivo": "avoqado-server/src/middlewares/pinSoloDesdeSusAparatos.middleware.ts",
-      "linea": 15
+      "linea": 16
     },
     {
       "ruta": "«Este aparato está retirado…»: volver a entrar no lo regresa",
       "archivo": "avoqado-server/src/middlewares/pinSoloDesdeSusAparatos.middleware.ts",
-      "linea": 17
+      "linea": 18
     }
   ],
   "aparato": {

@@ -1,13 +1,13 @@
 {
   "pagina": "windows/cobro/cobrar-un-importe-suelto",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "4887832b7982dfc4c061d1d665758e05f52e45ae",
-  "version": "rama feat/teclado-fisico-importe sobre develop (saldrá en la 2.25.88)",
+  "sourceRef": "1d24ff3bccbce126ccdbd70f527ae4f58b50c9ee",
+  "version": "develop de ANDROID del 2-ene-2027 (1d24ff3bc): sale en la 2.25.88",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 146,
+      "linea": 147,
       "cita": "KEYPAD(\"Teclado\"),"
     },
     {
@@ -37,13 +37,13 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3176,
+      "linea": 3190,
       "cita": "title = \"Agregar nota\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1046,
+      "linea": 1052,
       "cita": "name = currentNote.ifBlank { \"Otro importe\" },"
     },
     {
@@ -73,7 +73,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3951,
+      "linea": 3967,
       "cita": "text = \"Ver carrito\","
     }
   ],
@@ -90,17 +90,17 @@
     {
       "ruta": "Mesa › Acciones › Importe personalizado",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3216
+      "linea": 3245
     },
     {
       "ruta": "Mesa: el monto va en pesos",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3342
+      "linea": 3371
     },
     {
       "ruta": "El renglón de importe suelto no lleva producto",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 2041
+      "linea": 2089
     }
   ],
   "aparato": {
