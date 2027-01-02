@@ -108,7 +108,7 @@ it.each([
   ['2.14.0', 123],
   ['2.22.5', 138],
   ['2.22.6, la última que no recibe el rechazo', 139],
-])('TPV anterior a la 2.23.0 (%s): no entiende el rechazo, así que la venta se crea y queda marcada (founder, 2-dic, «A»)', async (_, version) => {
+])('TPV anterior a la 2.23.0 (%s): no lo entiende; la venta se crea y queda marcada (founder, 2-dic, «A»)', async (_, version) => {
   prismaMock.order.create.mockResolvedValue({ id: 'o1' } as any)
   const error = await createOrderWithItems('v1', venta(['verde', 'roja'], { appVersionCode: version })).catch(e => e)
   expect(error?.code).not.toBe('EXTRAS_FUERA_DE_REGLA')
