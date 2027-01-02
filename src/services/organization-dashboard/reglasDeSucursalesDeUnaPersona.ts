@@ -55,10 +55,10 @@ export const puestoAlDarle = (filas: readonly Ficha[], venueId: string, rolNuevo
   return ROLE_HIERARCHY[guardado] > ROLE_HIERARCHY[tope] ? tope : guardado
 }
 
-/** Lo que se escribe al prender una ficha que ya existía: su puesto sólo si baja; si no, se respeta el que alguien le haya cambiado a la vez. */
-export const alPrenderFicha = (filas: readonly Ficha[], venueId: string, rolNuevo: StaffRole): { active: true; role?: StaffRole } => {
-  const puesto = puestoAlDarle(filas, venueId, rolNuevo)
-  return filas.some(f => f.venueId === venueId && f.role !== puesto) ? { active: true, role: puesto } : { active: true }
+/** El puesto que hay que escribir al prender una ficha que ya existía: sólo si baja. Si no, nada: se respeta el que le hayan cambiado a la vez. */
+export const puestoSiBaja = (filas: readonly Ficha[], venueId: string, rolNuevo: StaffRole): { role?: StaffRole } => {
+  const role = puestoAlDarle(filas, venueId, rolNuevo)
+  return filas.some(f => f.venueId === venueId && f.role !== role) ? { role } : {}
 }
 
 const nivelEnLaOrg = (rolDeOrg?: string | null) =>

@@ -25,8 +25,8 @@ import { validateRequest } from '../../middlewares/validation'
 import { updateOrgTpvDefaultsSchema } from '../../schemas/dashboard/tpv.schema'
 import { PIN_ERROR_MESSAGE, motivoPinNuevoInvalido } from '../../schemas/common/pin.schema'
 import {
-  alPrenderFicha,
   puestoAlDarle,
+  puestoSiBaja,
   revisarCambioDeSucursales,
 } from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
 import { assertCanAddSeatsBulk, lockSeatCap } from '../../services/access/seatCap.service'
@@ -981,7 +981,7 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
               escritas.push(
                 await tx.staffVenue.upsert({
                   where: { staffId_venueId: { staffId, venueId: addVenueId } },
-                  update: alPrenderFicha(currentAssignments, addVenueId, rolNuevo),
+                  update: { active: true, ...puestoSiBaja(currentAssignments, addVenueId, rolNuevo) },
                   create: { staffId, venueId: addVenueId, role: puestoEn(addVenueId), active: true },
                   omit: { pin: false },
                 }),
