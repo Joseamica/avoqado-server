@@ -48,7 +48,6 @@ import { DONDE_TIMBRE_EN_DUDA, timbreEnDuda } from './timbreEnDuda'
 import type { NotaDeDevolucion } from './facturaConDevolucion'
 import { leerReparto } from '../shared/repartoDescuento'
 import { NO_SE_FACTURA, NoSeFacturaError, porQueNoSeFactura, type PorQueNoSeFactura } from '../shared/cuentaDeEncargo'
-import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
 import { isReservationPrepaymentTenderKind, reservaDeSuMarca } from '../reservation/reservationPrepaymentPredicates'
 import { WHERE_ORDEN_DE_TARJETAS } from '../giftCards/giftCardMarks'
@@ -2872,17 +2871,12 @@ export async function loadOrderForCfdiFromDb(
     }
   }
 
-  // r1 B-2 (Anexo 20, spec §7): en una cuenta con cobro con SALDO, la forma del CFDI es la de MAYOR importe, con la MISMA regla que la
-  // global; `pay` sigue siendo sólo quien resuelve el emisor (el cobro con comercio, arriba): $500 de saldo + $100 con tarjeta ⇒ 01.
-  // Con saldo de regalo, crédito de cambio o un tipo de pago propio (hz:e1c9f36f:D4: pedido pagado en parte en la app y en parte en efectivo
-  // o con la terminal) gana la mayor forma; sin ellos se conserva la forma de siempre.
-  const ganaLaMayor = pays.some(
-    pp =>
-      isGiftCardTenderKind(pp.tenderType?.systemKind) ||
-      isExchangeCreditTenderKind(pp.tenderType?.systemKind) ||
-      (pp.method === 'OTHER' && !!pp.tenderType),
-  )
-  const ganadores = ganaLaMayor ? formaGanadoraDeCobros(pays).pagos : []
+  // Anexo 20 del SAT (FormaPago): la factura dice la forma con que se pagó la mayor parte, con la MISMA regla que la global; `pay` sigue
+  // siendo sólo quien resuelve el emisor (el cobro con comercio, arriba): $500 en efectivo + $100 con tarjeta ⇒ 01 (hz:57ef22f9:D13).
+  // Mitad y mitad, el SAT deja elegir: la de `pay`, casi siempre la tarjeta, que el cliente sí puede deducir arriba de $2,000.
+  // Un cobro sin forma del SAT y sin tipo de pago propio (no hay dónde ponérsela) no compite: la factura no se detiene por él.
+  const conForma = pays.filter(pp => pp.tenderType || !isFormaPagoAmbiguous(pp.method, pp.tenderSatFormaPago))
+  const ganadores = formaGanadoraDeCobros(conForma, mapFormaPago(pay.method, pay.tenderSatFormaPago)).pagos
   const porForma = ganadores[0] ?? pay
   // La mayor parte se cobró con un tipo de pago al que le falta su forma: no se adivina con la de la terminal (la global tampoco lo hace).
   if (porForma !== pay && porForma.tenderType && isFormaPagoAmbiguous(porForma.method, porForma.tenderSatFormaPago))

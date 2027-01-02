@@ -184,11 +184,11 @@ describe('loadOrderForCfdiFromDb · tarjetas de regalo', () => {
     })
   })
 
-  // B3 r1 (fix 1, decisión del coordinador): la regla de MAYOR importe sólo en cuentas con un cobro con saldo. Sin saldo, la forma sale del
-  // cobro que resuelve el emisor, EXACTAMENTE como en la base `4a558eccc` (`paymentMethod: pay.method`, `tenderSatFormaPago: pay.… ?? null`).
-  describe('r1 fix 1 · cuenta mixta SIN saldo: la forma es la de siempre (la del cobro con comercio), aunque otra forma cobre más', () => {
-    const tarjeta = (monto: number) => ({
-      method: 'CREDIT_CARD',
+  // hz:57ef22f9:D13 (Anexo 20 del SAT, FormaPago): en TODA cuenta gana la forma con que se pagó la mayor parte, como en la global. Hasta el
+  // 2-ene-2027 sólo pasaba con saldo o tipos de pago propios; en las demás mandaba la tarjeta aunque casi todo fuera efectivo.
+  describe('hz:57ef22f9:D13 · cuenta mixta SIN saldo: también gana la forma de MAYOR importe; el emisor sigue saliendo del comercio', () => {
+    const conComercio = (method: string, monto: number) => ({
+      method,
       merchantAccountId: 'm1',
       ecommerceMerchantId: null,
       tenderSatFormaPago: null,
@@ -196,34 +196,33 @@ describe('loadOrderForCfdiFromDb · tarjetas de regalo', () => {
       type: 'REGULAR',
       tenderType: null,
     })
-    const sinComercio = (method: string, monto: number, tenderSatFormaPago: string | null = null) => ({
-      method,
-      merchantAccountId: null,
-      ecommerceMerchantId: null,
-      tenderSatFormaPago,
-      amount: D(monto),
-      type: 'REGULAR',
-      tenderType: null,
-    })
-
-    it('🔴 tarjeta $16 (comercio) + efectivo $100, factura del personal ⇒ sigue CREDIT_CARD / null (forma 04), no la del efectivo', async () => {
-      orderMock.mockResolvedValue(cuenta({ payments: [tarjeta(16), sinComercio('CASH', 100)] }))
+    const tarjeta = (monto: number) => conComercio('CREDIT_CARD', monto)
+    const sinComercio = (method: string, monto: number) => ({ ...conComercio(method, monto), merchantAccountId: null })
+    const formaDe = async (payments: unknown[]) => {
+      orderMock.mockResolvedValue(cuenta({ payments }))
       cfgMock.mockResolvedValue({ facturacionEnabled: true, autofacturaEnabled: true, fiscalEmisor: emisor })
       const bundle = await loadOrderForCfdiFromDb('o1', { permitirEfectivo: true })
       expect(bundle).not.toBeNull()
-      expect([bundle!.paymentMethod, bundle!.tenderSatFormaPago]).toEqual(['CREDIT_CARD', null])
-      expect(mapFormaPago(bundle!.paymentMethod, bundle!.tenderSatFormaPago)).toBe('04')
       expect(bundle!.unsupportedReasons).toBeUndefined()
-    })
+      // Quién factura no cambia: el RFC del comercio de la tarjeta.
+      expect(bundle!.emisor.id).toBe('e1')
+      expect(cfgMock.mock.calls[0][0].where).toEqual({ venueId_merchantAccountId: { venueId: 'venueB', merchantAccountId: 'm1' } })
+      return mapFormaPago(bundle!.paymentMethod, bundle!.tenderSatFormaPago)
+    }
 
-    it('🔴 tarjeta $16 (comercio) + OTHER sin forma SAT $100 ⇒ sigue timbrando con la forma de la tarjeta (04), no se detiene en 99', async () => {
-      orderMock.mockResolvedValue(cuenta({ payments: [tarjeta(16), sinComercio('OTHER', 100)] }))
-      cfgMock.mockResolvedValue({ facturacionEnabled: true, autofacturaEnabled: true, fiscalEmisor: emisor })
-      const bundle = await loadOrderForCfdiFromDb('o1')
-      expect(bundle).not.toBeNull()
-      expect([bundle!.paymentMethod, bundle!.tenderSatFormaPago]).toEqual(['CREDIT_CARD', null])
-      expect(mapFormaPago(bundle!.paymentMethod, bundle!.tenderSatFormaPago)).toBe('04')
-      expect(bundle!.unsupportedReasons).toBeUndefined()
+    it.each([
+      ['🔴 tarjeta $16 + efectivo $100 ⇒ efectivo', [tarjeta(16), sinComercio('CASH', 100)], '01'],
+      ['tarjeta $100 + efectivo $16 ⇒ tarjeta', [sinComercio('CASH', 16), tarjeta(100)], '04'],
+      ['🔴 tarjeta $16 + transferencia $100 ⇒ transferencia', [tarjeta(16), sinComercio('BANK_TRANSFER', 100)], '03'],
+      ['🔴 crédito $16 (el último) + débito $100 ⇒ débito', [tarjeta(16), conComercio('DEBIT_CARD', 100)], '28'],
+      ['se suma por forma: dos tarjetas de $33 le ganan a $50 en efectivo', [tarjeta(33), sinComercio('CASH', 50), tarjeta(33)], '04'],
+      ['tres efectivos de $30 le ganan a una tarjeta de $26', [...[1, 2, 3].map(() => sinComercio('CASH', 30)), tarjeta(26)], '01'],
+      // El SAT deja elegir. Se queda la de la tarjeta, como siempre: arriba de $2,000 el cliente no puede deducir lo pagado en efectivo.
+      ['🔴 mitad y mitad ⇒ la de la tarjeta', [sinComercio('CASH', 58), tarjeta(58)], '04'],
+      // Nadie dijo cómo se pagó lo más grande y no hay dónde decirlo: no se detiene en 99.
+      ['🔴 tarjeta $16 + OTHER sin forma SAT $100 ⇒ tarjeta', [tarjeta(16), sinComercio('OTHER', 100)], '04'],
+    ])('%s', async (_caso, payments, forma) => {
+      expect(await formaDe(payments)).toBe(forma)
     })
   })
 
