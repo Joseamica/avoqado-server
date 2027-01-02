@@ -1146,7 +1146,7 @@
       ]
     },
     "dashboard/equipo/gestionar-miembros": {
-      "sha256": "ba6b8384bf914dfdce3611984814576b10cd1795496500b49c673d9a90c0d0e4",
+      "sha256": "d5bbce6987ba939cf87642fd66fedd3cd3dc9ce5f84d95c24f02794c553bd004",
       "requiredPermissions": [
         "teams:invite"
       ]
