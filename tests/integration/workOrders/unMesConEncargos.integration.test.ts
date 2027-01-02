@@ -7,7 +7,6 @@ import { getIndicadoresDelTablero } from '@/services/dashboard/indicadoresDelTab
 import { createManualPayment } from '@/services/dashboard/manualPayment.service'
 import { getOrders } from '@/services/dashboard/order.dashboard.service'
 import { getOrdersSummary } from '@/services/dashboard/orderSummary.dashboard.service'
-import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { getPayLaterAgingReport } from '@/services/dashboard/reports.dashboard.service'
 import { getSalesSummary } from '@/services/dashboard/sales-summary.dashboard.service'
 import { getShiftById } from '@/services/dashboard/shift.dashboard.service'
@@ -22,15 +21,17 @@ import { payCashOrder } from '@/services/mobile/order.mobile.service'
 import { armarPanel } from '@/services/negocios/panelDeNegocios.service'
 import { cuentasPorCobrar } from '@/services/tpv/cuentasPorCobrar.service'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
+import { abonar } from '@/services/workOrders/abonar.service'
 import { crearEncargo } from '@/services/workOrders/borrador.service'
 import { conEncargo } from '@/services/workOrders/candado'
 import { cancelar } from '@/services/workOrders/cotizacion.service'
 import { abrirCuentaEnTx, saldoDelEncargo } from '@/services/workOrders/cuenta'
+import { regresarDinero } from '@/services/workOrders/devolver.service'
 import { entregar, perdonar } from '@/services/workOrders/entregar.service'
 import type { TasaDeEncargo } from '@/services/workOrders/tipos'
 import { fichaDe } from '@/services/workOrders/vista'
 import prisma from '@/utils/prismaClient'
-import { DESDE_ENCARGOS, alta, borrador, escenarioDeEncargos, pieza } from '../../__helpers__/encargos'
+import { alta, borrador, escenarioDeEncargos, pieza, ponerSuHora } from '../../__helpers__/encargos'
 import { limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
@@ -193,6 +194,11 @@ const segunLaTabla = (dias: string[]) => {
       yaRecibido,
       neto: total + propinas - propinasDeAbonos - yaRecibido,
       numeroDeVentas: ventas.length,
+      // «Saldo perdonado» sale como descuento, el día en que se perdonó.
+      descuentos: suma(
+        hechos.filter(h => h.hace === 'perdonar'),
+        h => CUENTAS[h.cuenta].total - h.venta!,
+      ),
       // Lo que debe un encargo no sale aquí, ni entregado debiendo.
       sinCobrar: { importe: totalFiado, cuentas: fiadas.length },
     },
@@ -288,9 +294,19 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
     return { id: orden.id, folio: orden.orderNumber }
   }
 
+  const puede = { verCostos: false, verLiga: false, cobrar: true, sacarEfectivo: true, fiar: true, devolver: true }
+
   const cobrar = {
-    panel: (orderId: string, staffId: string, { importe, propina = 0, forma }: Hecho) =>
-      createManualPayment(v, staffId, {
+    panel: async (orderId: string, staffId: string, { cuenta, importe, propina = 0, forma }: Hecho) => {
+      const { encargo } = abiertas.get(cuenta)!
+      const actor = { ...puede, staffId }
+      if (encargo && !propina) {
+        const expectedRemaining = new Prisma.Decimal((await fichaDe(v, encargo, actor)).money!.remaining)
+        const abono = { moneyKey: randomUUID(), amount: new Prisma.Decimal(importe!), method: forma!, expectedRemaining }
+        return abonar(v, encargo, abono as Parameters<typeof abonar>[2], actor)
+      }
+      // «Anotar abono» no lleva propina: con ella se anota desde la ficha de la venta.
+      return createManualPayment(v, staffId, {
         orderId,
         amount: String(importe),
         tipAmount: String(propina),
@@ -298,7 +314,8 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
         discountAmount: '0',
         method: forma!,
         source: 'OTHER',
-      }),
+      })
+    },
     pos: (orderId: string, staffId: string, { importe, propina = 0 }: Hecho) =>
       payCashOrder(v, orderId, { amount: importe! * 100, tip: propina * 100, staffId, idempotencyKey: randomUUID() }),
     terminal: (orderId: string, staffId: string, { importe, propina = 0 }: Hecho) =>
@@ -327,7 +344,7 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
 
   /** Entrega debiendo, perdona todo lo que falta o cancela quedándose con lo recibido, como lo enseña su ficha. */
   const desdeSuFicha = async (cuenta: string, hace: 'entregar debiendo' | 'perdonar' | 'cancelar') => {
-    const actor = { staffId: personas.ana, verCostos: false, verLiga: false, fiar: true, devolver: true }
+    const actor = { ...puede, staffId: personas.ana }
     const id = abiertas.get(cuenta)!.encargo!
     const { version: expectedVersion, money } = await fichaDe(v, id, actor)
     const falta = new Prisma.Decimal(money!.remaining)
@@ -358,45 +375,12 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
     const { id } = abiertas.get(h.cuenta)!
     if (h.hace) return cerrarSinCobrar[h.hace](id, h)
     if (h.importe! > 0) return cobrar[h.por!](id, staffId, h)
-    const cobro = await prisma.payment.findFirstOrThrow({ where: { orderId: id, type: { not: 'REFUND' } }, include: { order: true } })
-    return issueRefund({
-      ...(cobro.order?.workOrderId && DESDE_ENCARGOS),
-      venueId: v,
-      paymentId: cobro.id,
-      amount: -h.importe! * 100,
-      reason: 'CANCELLED_ORDER',
-      staffId,
-    })
+    const actor = { ...puede, staffId }
+    const { encargo } = abiertas.get(h.cuenta)!
+    const [abono] = (await fichaDe(v, encargo!, actor)).money!.movements
+    const pedido = { moneyKey: randomUUID(), seenRefundable: new Prisma.Decimal(abono.refundable), amount: new Prisma.Decimal(-h.importe!) }
+    return regresarDinero(v, encargo!, abono.id, { ...pedido, how: h.forma as 'CASH' | 'BANK_TRANSFER' }, actor)
   }
-
-  // ── El calendario ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-  /** Los servicios ponen la hora de verdad. Cada cosa se hizo entre `desde` y la siguiente; ya cerrado el día, se pasa a su hora. */
-  const FECHAS = {
-    Payment: ['createdAt', 'clientCreatedAt', 'horaDelCobro'],
-    Order: ['createdAt'],
-    Shift: ['startTime', 'endTime'],
-    CashDrawerSession: ['openedAt', 'closedAt'],
-    CashDrawerEvent: ['createdAt'],
-    WorkOrder: ['deliveredAt'],
-  }
-  const ponerSuHora = (hechas: { desde: Date; hora: string }[]) =>
-    prisma.$transaction(
-      async tx => {
-        await tx.$executeRaw`SELECT set_config('avoqado.encargo', 'on', true)`
-        const enUtc = (d: Date) => `'${d.toISOString().slice(0, 23)}'::timestamp`
-        for (const [i, { desde, hora }] of hechas.entries()) {
-          const [de, a, suHora] = [desde, hechas[i + 1]?.desde ?? new Date(), new Date(`${hora.replace(' ', 'T')}:00${DESFASE}`)].map(enUtc)
-          for (const [tabla, columnas] of Object.entries(FECHAS))
-            for (const c of columnas)
-              await tx.$executeRawUnsafe(
-                `UPDATE "${tabla}" SET "${c}" = ${suHora} + ("${c}" - ${de}) WHERE "venueId" = $1 AND "${c}" >= ${de} AND "${c}" < ${a}`,
-                v,
-              )
-        }
-      },
-      { timeout: 60_000 },
-    )
 
   // ── Lo que enseña cada pantalla ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -436,6 +420,7 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
         yaRecibido: s.workOrderPaymentsApplied,
         neto: s.totalCollected,
         numeroDeVentas: s.orderCount,
+        descuentos: s.discounts,
         sinCobrar: { importe: s.unpaidSales, cuentas: s.unpaidOrders },
       },
       inicio: {
@@ -481,7 +466,17 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
     return { al16: porTasa['0.16'] ?? 0, al8: porTasa['0.08'] ?? 0, tasa0: tasa0BaseCents, exento: exentoBaseCents }
   }
 
+  /** Un punto por peso. */
+  const puntos = async () => {
+    const encargos = await prisma.workOrder.findMany({
+      where: { venueId: v },
+      select: { id: true, customer: { select: { loyaltyPoints: true } } },
+    })
+    return Object.fromEntries(encargos.map(e => [[...abiertas].find(([, c]) => c.encargo === e.id)![0], e.customer.loyaltyPoints]))
+  }
+
   const porCobrar = async () => ({
+    puntos: await puntos(),
     enElPanel: (await getPayLaterAgingReport(v)).summary.total_balance,
     enLaTerminal: suma((await cuentasPorCobrar(v, {})).cuentas, c => c.saldoCents / 100),
     encargos: Object.fromEntries(
@@ -561,7 +556,8 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
     Object.assign(personas, { ana: await persona(v), beto: await persona(v) })
     // El IVA del mes es por RFC; con el efectivo declarado, para que entre todo lo cobrado.
     const rfc = `ENC${randomUUID().slice(0, 9).toUpperCase()}`
-    await prisma.venue.update({ where: { id: v }, data: { rfc } })
+    await prisma.venue.update({ where: { id: v }, data: { rfc, seatCapExempt: true } })
+    await prisma.loyaltyConfig.create({ data: { venueId: v, active: true, pointsPerDollar: 1, pointsPerVisit: 0 } })
     const emisor = { venueId: v, rfc, legalName: 'Prueba', regimenFiscal: '601', lugarExpedicion: '22000', includeCashInAccounting: true }
     const porForma = { globalPorFormaDePago: true, invoiceCashSales: true, includeOffTerminalSalesInGlobal: true }
     ;({ id: emisorId } = await prisma.fiscalEmisor.create({
@@ -597,7 +593,7 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
         )
       const ultima = hechos[hechos.length - 1].hora
       await aLas(`${ultima.slice(0, -2)}50`, () => closeSession({ ...quien, actualAmount: contado }))
-      await ponerSuHora(hechas)
+      await ponerSuHora(v, DESFASE, hechas)
 
       cerrados.set(dia, { caja, turno })
       alCierre[dia] = await elDia(dia)
@@ -657,7 +653,7 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
     })
   })
 
-  it.each(DIAS)('%s: lo que se debe al cierre', dia => {
+  it.each(DIAS)('%s: lo que se debe al cierre, y los puntos de lo que ya es venta', dia => {
     const hasta = (cuenta: string) => QUE_PASO.filter(h => h.cuenta === cuenta && h.dia <= dia)
     const falta = (cuenta: string) =>
       hasta(cuenta).some(h => h.venta || h.hace === 'cancelar') ? 0 : CUENTAS[cuenta].total - suma(hasta(cuenta), h => h.importe)
@@ -667,7 +663,14 @@ describe('Encargos: dos meses de una sucursal, de punta a punta', () => {
       Object.keys(CUENTAS).filter(c => hasta(c).some(h => h.hace === 'entregar debiendo' || h.hace === 'fiar')),
       falta,
     )
-    expect(debian[dia]).toEqual({ enElPanel: fiado, enLaTerminal: fiado, encargos: Object.fromEntries(encargos.map(c => [c, falta(c)])) })
+    // Cancelar con cargo no premia a nadie.
+    const ganados = (cuenta: string) => suma(hasta(cuenta), h => (h.hace?.startsWith('cancelar') ? 0 : h.venta))
+    expect(debian[dia]).toEqual({
+      enElPanel: fiado,
+      enLaTerminal: fiado,
+      encargos: Object.fromEntries(encargos.map(c => [c, falta(c)])),
+      puntos: Object.fromEntries(encargos.map(c => [c, ganados(c)])),
+    })
   })
 
   it.each([

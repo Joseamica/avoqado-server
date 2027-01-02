@@ -24,7 +24,7 @@ import { fichaDe } from '@/services/workOrders/vista'
 import prisma from '@/utils/prismaClient'
 import { esperarBloqueado, formadas } from '../../__helpers__/candadosDePostgres'
 import { loQueNoCuadra, segunLaBase } from '../../__helpers__/cuadreDeEncargos'
-import { alta, borrador, escenarioDeEncargos, pieza } from '../../__helpers__/encargos'
+import { alta, borrador, escenarioDeEncargos, insiste, pieza } from '../../__helpers__/encargos'
 import { encenderIvaPorProducto } from '../../__helpers__/iva-por-producto'
 import { xmlDeLaFila } from '../../__helpers__/xml-del-pac'
 
@@ -353,14 +353,6 @@ describe('Encargos: dos a la vez', () => {
     ...{ staffId, verCostos: false, verLiga: true },
     ...{ cobrar: true, sacarEfectivo: true, fiar: true, devolver: true, facturar: true },
   })
-  /** Con otras sucursales cobrando al mismo tiempo sí sale «Vuelve a intentarlo»: la persona vuelve a tocar, y es la misma petición. */
-  const insiste =
-    (hace: () => Promise<unknown>, veces = 5) =>
-    (): Promise<unknown> =>
-      hace().catch(e => {
-        if (e.code !== 'PAYMENT_RETRY_REQUIRED' || !veces) throw e
-        return insiste(hace, veces - 1)()
-      })
   type Encargo = Pick<Ventana, 'id' | 'token' | 'llave'>
   const ventana = async (m: Mundo, e: Encargo, staffId: string): Promise<Ventana> => {
     const yo = quien(staffId)
