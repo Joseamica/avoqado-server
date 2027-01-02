@@ -793,15 +793,18 @@ describe('Encargos: el dinero al azar', () => {
       x.f = (dada as FichaVista | undefined)?.version ? (dada as FichaVista) : await fichaDe(suyo.v, x.id, quien(suyo))
       if (x.f.status === 'CANCELLED') x.debe.falta = 0
 
-      const [noCuadra, distinto, ahora] = await Promise.all([loQueNoCuadra(suyo.v), loQueDicenDistinto(x), contenidoDeLasCerradas(suyo.v)])
-      const mal = [...noCuadra, ...distinto]
+      const [noCuadra, distinto, delResumen, ahora] = await Promise.all([
+        loQueNoCuadra(suyo.v),
+        loQueDicenDistinto(x),
+        elResumenCuadra(suyo),
+        contenidoDeLasCerradas(suyo.v),
+      ])
+      const mal = [...noCuadra, ...distinto, ...delResumen]
       if (error && x.cobros !== habia) mal.push('se negó, pero dejó un movimiento')
       for (const [id, decia] of cerradas) if (ahora.get(id) !== decia) mal.push(`una venta cerrada cambió: «${decia}» → «${ahora.get(id)}»`)
       if (mal.length) falla(mal.join('\n  → '))
       cerradas = ahora
     }
-    const mal = await elResumenCuadra(suyo)
-    if (mal.length) falla(mal.join('\n  → '))
   }
 
   it(`${SOLO ? `la secuencia ${SOLO}` : `${SECUENCIAS} secuencias`}: tras cada paso el dinero cuadra y todos dicen lo mismo, y las ventas de siempre no se mueven`, async () => {

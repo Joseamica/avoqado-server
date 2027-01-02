@@ -59,10 +59,11 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({
 jest.setTimeout(240_000)
 
 /**
- * El único par que no siempre termina como de una en una: si le regresan parte de un abono justo mientras otro lo corrige, la corrección se
- * niega sin dejar nada («el encargo cambió»), porque lo que iba a corregir ya no es lo que se veía.
+ * El único par que no siempre termina como de una en una: si el regreso de ese abono se formó antes, la corrección se niega sin dejar nada («el
+ * encargo cambió»), porque lo que iba a corregir ya no es lo que se veía. Nunca se niega el regreso.
  */
-const SE_NIEGA = /^regresar .* × .*eran|eran .* × regresar/
+const CORRIGE = /(^|\s)eran \$/
+const SE_NIEGA = (par: readonly string[]) => par.some(a => CORRIGE.test(a)) && par.some(a => a.startsWith('regresar'))
 /** Cuántos pares a la vez, cada uno en su sucursal. */
 const CARRILES = 4
 const D = (pesos: number) => new Prisma.Decimal(pesos)
@@ -463,7 +464,7 @@ describe('Encargos: dos a la vez', () => {
               mal.push(`${par.join(' × ')}: se perdió la tarjeta`)
             const salio = JSON.stringify(juntas)
             if (deUnaEnUna.includes(salio)) continue
-            if (SE_NIEGA.test(par.join(' × ')) && [await sale('sólo a'), await sale('sólo b')].includes(salio)) continue
+            if (SE_NIEGA(par) && salio === (await sale(CORRIGE.test(par[0]) ? 'sólo b' : 'sólo a'))) continue
             mal.push(
               `${par.join(' × ')}${alReves ? ' (al revés)' : ''}\n  a la vez: ${salio}\n  a, b:     ${deUnaEnUna[0]}\n  b, a:     ${deUnaEnUna[1]}`,
             )
@@ -504,7 +505,6 @@ describe('Encargos: dos a la vez', () => {
         const x = await ventana(m, e, una)
         const [{ orderId }] = cuentas(x)
         const { accessKey } = await prisma.digitalReceipt.create({ data: { paymentId: abonos(x)[0].id, dataSnapshot: {} } })
-        const res = { status: () => res, json: () => undefined }
         const receptor = {
           rfc: 'XIA190128J61',
           razonSocial: 'XENON INDUSTRIAL ARTICLES',
@@ -514,11 +514,25 @@ describe('Encargos: dos a la vez', () => {
         }
         const hace = {
           marca: () => marcarFacturadaPorFuera(m.v, e.id, orderId, { outside: true }, x.yo),
-          cliente: () => autofacturaController({ params: { accessKey }, body: receptor } as never, res as never),
-          global: () => issueGlobalForEmisor({ emisorId: m.emisorId, now: new Date(Date.now() + 86_400_000), sandbox: true }),
+          // Estas dos no truenan cuando no sale: una contesta por HTTP y la otra con su estado. Se vuelve su error, para leerlas con `contesta`.
+          cliente: async () => {
+            const res = {
+              statusCode: 200,
+              message: '',
+              status: (statusCode: number) => Object.assign(res, { statusCode }),
+              json: (cuerpo: { error?: string }) => void (res.message = cuerpo.error ?? ''),
+            }
+            await autofacturaController({ params: { accessKey }, body: receptor } as never, res as never)
+            if (res.statusCode >= 400) throw Object.assign(new Error(res.message), { statusCode: res.statusCode })
+          },
+          global: async () => {
+            const { status } = await issueGlobalForEmisor({ emisorId: m.emisorId, now: new Date(Date.now() + 86_400_000), sandbox: true })
+            if (status !== 'STAMPED') throw Object.assign(new Error(status), { statusCode: status === 'NOTHING_TO_INVOICE' ? 409 : 500 })
+          },
         }
         const [tercera] = PIDE.filter(p => p !== primera && p !== segunda)
-        await formadas(mirador, suFila(e), hace[primera], hace[segunda], hace[tercera])
+        const rs = await formadas(mirador, suFila(e), hace[primera], hace[segunda], hace[tercera])
+        expect([primera, segunda, ...rs.map(contesta)]).toEqual([primera, segunda, 'sí', 'no', 'no'])
         const cuenta = await prisma.order.findUniqueOrThrow({
           where: { id: orderId },
           include: { cfdis: { where: { status: 'STAMPED' } }, enGlobales: { where: { cfdi: { status: 'STAMPED' } } } },
