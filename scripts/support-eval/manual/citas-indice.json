@@ -16606,7 +16606,7 @@
       },
       {
         "pagina": "dashboard/equipo/editar-persona",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "c4096fb2dd0e0c9ac22e601817c32cffa34f4d1e"
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
@@ -17608,7 +17608,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/team.dashboard.service.ts": [
       {
         "pagina": "dashboard/equipo/editar-persona",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "c4096fb2dd0e0c9ac22e601817c32cffa34f4d1e"
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
@@ -18894,7 +18894,7 @@
       },
       {
         "pagina": "dashboard/equipo/editar-persona",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "c4096fb2dd0e0c9ac22e601817c32cffa34f4d1e"
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
@@ -20788,7 +20788,7 @@
     "avoqado-web-dashboard:src/locales/es/team.json": [
       {
         "pagina": "dashboard/equipo/editar-persona",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "c4096fb2dd0e0c9ac22e601817c32cffa34f4d1e"
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
@@ -21957,6 +21957,12 @@
         "sourceRef": "680ca4ca190ae36d82312b12a98d99ec8bc74ce9"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Organization/OrganizationTeam.tsx": [
+      {
+        "pagina": "dashboard/equipo/editar-persona",
+        "sourceRef": "c4096fb2dd0e0c9ac22e601817c32cffa34f4d1e"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Organization/components/OrgTerminalDrawer.tsx": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
@@ -22842,13 +22848,13 @@
     "avoqado-web-dashboard:src/pages/Team/TeamId.tsx": [
       {
         "pagina": "dashboard/equipo/editar-persona",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "c4096fb2dd0e0c9ac22e601817c32cffa34f4d1e"
       }
     ],
     "avoqado-web-dashboard:src/pages/Team/Teams.tsx": [
       {
         "pagina": "dashboard/equipo/editar-persona",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "c4096fb2dd0e0c9ac22e601817c32cffa34f4d1e"
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
@@ -22862,7 +22868,7 @@
     "avoqado-web-dashboard:src/pages/Team/components/EditTeamMemberForm.tsx": [
       {
         "pagina": "dashboard/equipo/editar-persona",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "c4096fb2dd0e0c9ac22e601817c32cffa34f4d1e"
       }
     ],
     "avoqado-web-dashboard:src/pages/Team/components/InviteTeamMemberDialog.tsx": [
@@ -23072,7 +23078,7 @@
       },
       {
         "pagina": "dashboard/equipo/editar-persona",
-        "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f"
+        "sourceRef": "c4096fb2dd0e0c9ac22e601817c32cffa34f4d1e"
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",

@@ -106,6 +106,14 @@ describe('cambiarle el puesto en el equipo del negocio', () => {
     expect((await getUserAccess(socia, n.centro)).role).toBe(StaffRole.CASHIER)
   })
 
+  it('queda en la Bitácora del negocio, no sólo en la ficha de la persona (hz:4ee4657b:D1)', async () => {
+    const n = await negocio()
+    const [duena, otra] = [await persona(n), await persona(n)]
+    await request(app).patch(`/orgs/${n.orgId}/team/${otra}/role`).set('x-quien', duena).send({ role: 'CASHIER' }).expect(200)
+    await new Promise(r => setTimeout(r, 300)) // la Bitácora se escribe después de contestar
+    expect(await prisma.activityLog.count({ where: { organizationId: n.orgId, entityId: otra, action: 'ROLE_UPDATED' } })).toBe(1)
+  })
+
   it('🔴 de Cajera a Propietario: queda dueña del negocio, como al invitarla con ese puesto', async () => {
     const n = await negocio()
     const [duena, cajera] = [await persona(n), await persona(n, { org: OrgRole.MEMBER, puesto: StaffRole.CASHIER })]

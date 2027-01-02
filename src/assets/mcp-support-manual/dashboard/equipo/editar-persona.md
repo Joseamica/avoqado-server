@@ -8,7 +8,7 @@ requiredPermissions:
   - teams:read
   - teams:update
 sourceRepo: avoqado-web-dashboard
-sourceRef: acba073a102fac6893f71090edbc3293f9fa359f
+sourceRef: c4096fb2dd0e0c9ac22e601817c32cffa34f4d1e
 keywords:
   - borrar a un empleado
   - eliminar a un empleado
@@ -19,6 +19,8 @@ keywords:
   - desactivar empleado
   - regresó a trabajar un empleado
   - cambiar rol
+  - quitarle el rol de dueño a mi socio
+  - dejó de ser dueño
   - cambiar pin del empleado
   - editar miembro
 ---
@@ -48,6 +50,7 @@ Para cambiar su rol, sus permisos o su PIN:
 
 - Si regresa a trabajar contigo, prende su interruptor en la columna *Estado* y ponle un PIN nuevo con ⋯ › *Editar*.
 - *Eliminar Permanentemente* le sale sólo al dueño, al abrir a la persona, y no se puede deshacer. Para alguien que se fue basta con *Desactivar*.
-- Si no te sale *Desactivar*, a tu puesto le falta el permiso o esa persona tiene un rol mayor que el tuyo: pídeselo al dueño. Al dueño no se le puede desactivar ni cambiar el rol.
+- Si no te sale *Desactivar*, a tu puesto le falta el permiso o esa persona tiene un rol mayor que el tuyo: pídeselo al dueño. Al dueño no se le puede desactivar.
+- ¿Quitarle el rol de dueño a otra persona? Sólo otro dueño del negocio puede. Toca el nombre de la sucursal, arriba del menú, y elige el nombre del negocio. En *Gestión* › *Personal* abre a la persona, toca *Cambiar rol*, elige el nuevo y confirma. Nadie puede quitárselo a sí mismo ahí, y el negocio siempre se queda con un dueño.
 - «No se puede quitar al último administrador del negocio»: primero dale el rol de administrador a otra persona.
 - *Guardar Cambios* se prende hasta que cambias algo.
