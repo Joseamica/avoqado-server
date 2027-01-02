@@ -805,7 +805,7 @@ describe('Encargos: corregir un abono', () => {
       expect(await premios()).toMatchObject({ sellos: 1 })
     })
 
-    it('una venta normal devuelta y vuelta a cobrar: como siempre, la segunda ya no da sello ese día', async () => {
+    it('una venta normal devuelta y vuelta a cobrar el mismo día: la segunda da su sello, y una tercera ya no (D11)', async () => {
       const vender = async () => {
         const importes = { contratoDePrecio: 'IVA_INCLUIDO', subtotal: 900, taxAmount: 0, total: 900, remainingBalance: 0 } as const
         const { id: orderId } = await prisma.order.create({
@@ -831,7 +831,10 @@ describe('Encargos: corregir un abono', () => {
       await reverseStampForOrder(v, primera.orderId)
       expect(await premios()).toMatchObject({ sellos: 0 })
       const segunda = await vender()
-      expect(await grantStamp(v, clienta, segunda.orderId)).toEqual({ granted: false, reason: 'DAILY_LIMIT_REACHED' })
+      expect(await grantStamp(v, clienta, segunda.orderId)).toMatchObject({ granted: true })
+      expect(await premios()).toMatchObject({ sellos: 1 })
+      const tercera = await vender()
+      expect(await grantStamp(v, clienta, tercera.orderId)).toEqual({ granted: false, reason: 'DAILY_LIMIT_REACHED' })
     })
   })
 
