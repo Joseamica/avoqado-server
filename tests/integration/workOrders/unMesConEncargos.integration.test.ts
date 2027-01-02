@@ -113,7 +113,7 @@ const QUE_PASO: Hecho[] = [
   { dia: '2026-01-21', hora: '2026-01-21 12:00', cuenta: 'debiendo',  hace: 'entregar debiendo' },
   { dia: '2026-01-21', hora: '2026-01-21 14:00', cuenta: 'fiada',     hace: 'fiar' },
   { dia: '2026-01-21', hora: '2026-01-21 16:00', cuenta: 'pulsera',   importe: 232,  forma: 'BANK_TRANSFER', quien: 'ana',  por: 'panel',    venta: 232 },
-  { dia: '2026-01-22', hora: '2026-01-22 11:00', cuenta: 'perdonado', importe: 290,  forma: 'CASH',          quien: 'beto', por: 'panel' },
+  { dia: '2026-01-22', hora: '2026-01-22 11:00', cuenta: 'perdonado', importe: 200,  forma: 'CASH',          quien: 'beto', por: 'panel' },
   { dia: '2026-01-22', hora: '2026-01-22 12:00', cuenta: 'cancelado', importe: 696,  forma: 'CASH',          quien: 'ana',  por: 'pos' },
   { dia: '2026-01-28', hora: '2026-01-28 12:00', cuenta: 'retenido',  importe: 580,  forma: 'BANK_TRANSFER', quien: 'ana',  por: 'panel' },
   { dia: '2026-01-30', hora: '2026-01-30 12:00', cuenta: 'terminal',  importe: 348,  forma: 'CREDIT_CARD',   quien: 'beto', por: 'terminal', propina: 35 },
@@ -123,6 +123,8 @@ const QUE_PASO: Hecho[] = [
   { dia: '2026-02-05', hora: '2026-02-05 11:00', cuenta: 'retenido',  importe: -348, forma: 'BANK_TRANSFER', quien: 'ana' },
   { dia: '2026-02-05', hora: '2026-02-05 11:05', cuenta: 'retenido',  hace: 'cancelar quedándose con una parte', venta: 232 },
   { dia: '2026-02-10', hora: '2026-02-10 12:00', cuenta: 'dosMeses',  importe: 928,  forma: 'CREDIT_CARD',   quien: 'ana',  por: 'terminal', propina: 90, venta: 1392 },
+  // Abonó en el mismo turno en que se le perdonó: ese abono tampoco lo vuelve venta de ese turno.
+  { dia: '2026-02-10', hora: '2026-02-10 16:00', cuenta: 'perdonado', importe: 90,   forma: 'CASH',          quien: 'beto', por: 'panel' },
   { dia: '2026-02-10', hora: '2026-02-10 17:00', cuenta: 'perdonado', hace: 'perdonar', venta: 290 },
   { dia: '2026-02-12', hora: '2026-02-12 12:00', cuenta: 'cancelado', importe: -696, forma: 'CASH',          quien: 'beto' },
   { dia: '2026-02-12', hora: '2026-02-12 12:05', cuenta: 'cancelado', hace: 'cancelar' },

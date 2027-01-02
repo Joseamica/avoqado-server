@@ -28,6 +28,13 @@ import { alta, borrador, escenarioDeEncargos, insiste, pieza } from '../../__hel
 import { encenderIvaPorProducto } from '../../__helpers__/iva-por-producto'
 import { xmlDeLaFila } from '../../__helpers__/xml-del-pac'
 
+// Cada par ocupa varias conexiones mientras espera. Sin decir cuántas, son las que salgan de los procesadores de la máquina: con 3 no alcanza.
+jest.mock('@/utils/prismaClient', () => {
+  const url = new URL(process.env.DATABASE_URL!)
+  url.searchParams.set('connection_limit', '20')
+  process.env.DATABASE_URL = url.toString()
+  return jest.requireActual('@/utils/prismaClient')
+})
 jest.mock('@/communication/sockets/managers/socketManager', () => {
   const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn(), broadcastToUser: jest.fn() }
   return { __esModule: true, default: sm, socketManager: sm }
@@ -530,13 +537,15 @@ describe('Encargos: dos a la vez', () => {
     for (const cierraPrimero of [true, false]) {
       const m = await mundo()
       const e = await encargo(m, hacer => hacer(abona(300, 'CASH')))
-      const cierra = () => closeSession({ venueId: m.v, staffId: otra, sessionId: m.sesion, actualAmount: 800 })
+      const cierra = () =>
+        closeSession({ venueId: m.v, staffId: otra, staffName: 'Persona Prueba', sessionId: m.sesion, actualAmount: 800 })
       const mueve = accion(await ventana(m, e, una))
       const tapar = async (tx: Prisma.TransactionClient) => {
         await suFila(e)(tx)
         await tx.$queryRaw`SELECT 1 FROM "CashDrawerSession" WHERE id = ${m.sesion} FOR UPDATE`
       }
-      const rs = await formadas(mirador, tapar, ...(cierraPrimero ? [cierra, mueve] : [mueve, cierra]))
+      const [primero, segundo] = cierraPrimero ? [cierra, mueve] : [mueve, cierra]
+      const rs = await formadas(mirador, tapar, primero, segundo)
       expect(rs.map(contesta)).toEqual(['sí', 'sí'])
       expect(await loQueNoCuadra(m.v)).toEqual([])
       const [corte] = await prisma.$queryRaw<[{ firmado: number; suma: number }]>`

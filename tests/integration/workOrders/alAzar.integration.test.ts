@@ -194,6 +194,13 @@ const cobraLaTerminal = ({ v, staffId }: Mundo, orderId: string, importe: number
   )
 }
 
+type CuentaVista = NonNullable<FichaVista['money']>['accounts'][number]
+const laOfrece = (a: CuentaVista) => !!(a.canMarkInvoiced || a.invoicedOutsideAt)
+const marcarla = (x: Contexto, { orderId, folio, invoicedOutsideAt }: CuentaVista): Paso => ({
+  dice: `${invoicedOutsideAt ? 'quitar' : 'marcar'} «Ya la facturó tu contador» en ${folio}`,
+  hace: () => marcarFacturadaPorFuera(x.mundo.v, x.id, orderId, { outside: !invoicedOutsideAt }, quien(x.mundo)),
+})
+
 /** Cada cosa que alguien puede hacer, con qué tan seguido sale. `null`: ahora no aplica. */
 const LO_QUE_PASA: Record<string, [peso: number, arma: (x: Contexto) => Paso | null]> = {
   abonar: [
@@ -208,7 +215,7 @@ const LO_QUE_PASA: Record<string, [peso: number, arma: (x: Contexto) => Paso | n
   'abonar de más': [2, x => ({ ...abono(x, x.debe.falta + x.azar.entre(1, 5000), x.debe.falta, 'BANK_TRANSFER'), espera: 'nunca' })],
   'la misma llave otra vez': [6, x => x.ultimo && { ...x.ultimo, dice: `otra vez: ${x.ultimo.dice}`, cambia: {}, espera: 'siempre' }],
   'la misma llave para otra cosa': [
-    1,
+    2,
     x => {
       if (!x.ultimo) return null
       const datos = { moneyKey: x.ultimo.llave!, amount: D(x.ultimo.importe + 1), method: 'BANK_TRANSFER' as const }
@@ -453,14 +460,16 @@ const LO_QUE_PASA: Record<string, [peso: number, arma: (x: Contexto) => Paso | n
   'ya la facturó tu contador': [
     6,
     x => {
-      const suyas = x.f.money!.accounts.filter(a => a.canMarkInvoiced || a.invoicedOutsideAt)
-      if (!suyas.length) return null
-      const suya = x.azar.uno(suyas)
-      const outside = !suya.invoicedOutsideAt
-      return {
-        dice: `${outside ? 'marcar' : 'quitar'} «Ya la facturó tu contador» en ${suya.folio}`,
-        hace: () => marcarFacturadaPorFuera(x.mundo.v, x.id, suya.orderId, { outside }, quien(x.mundo)),
-      }
+      const suyas = x.f.money!.accounts.filter(laOfrece)
+      return suyas.length ? { ...marcarla(x, x.azar.uno(suyas)), espera: 'siempre' } : null
+    },
+  ],
+  // La que ya tiene factura de Avoqado, o quedó en $0: la ficha ya no lo ofrece.
+  'ya la facturó tu contador, en una ventana vieja': [
+    12,
+    x => {
+      const suyas = x.f.money!.accounts.filter(a => !laOfrece(a))
+      return suyas.length ? { ...marcarla(x, x.azar.uno(suyas)), espera: 'nunca' } : null
     },
   ],
   facturar: [
@@ -542,6 +551,8 @@ describe('Encargos: el dinero al azar', () => {
   }
   const sucursales: string[] = []
   let staffId = ''
+  /** Quien levanta los encargos: nunca cobra. */
+  let recepcion = ''
   let minimas: jest.SpyInstance
   beforeAll(async () => {
     minimas = jest.spyOn(listaDeLaTerminal, 'versionConCuentasPorCobrar').mockReturnValue({ PAX: 1, NEXGO: 1 })
@@ -551,6 +562,7 @@ describe('Encargos: el dinero al azar', () => {
       ...{ totalCents: 0, stampedAt: new Date(), status: 'valid' as const },
     }))
     staffId = await persona()
+    recepcion = await persona()
   })
   afterAll(async () => {
     minimas.mockRestore()
@@ -575,7 +587,8 @@ describe('Encargos: el dinero al azar', () => {
     const v = await sucursal()
     sucursales.push(v)
     await prisma.venue.update({ where: { id: v }, data: { seatCapExempt: true } })
-    await prisma.staffVenue.create({ data: { staffId, venueId: v, role: 'MANAGER', active: true } })
+    for (const quienEs of [staffId, recepcion])
+      await prisma.staffVenue.create({ data: { staffId: quienEs, venueId: v, role: 'MANAGER', active: true } })
     await encenderIvaPorProducto(v)
     await prisma.fiscalEmisor.create({
       data: {
@@ -711,6 +724,7 @@ describe('Encargos: el dinero al azar', () => {
         { recibido: c(recibido + antes) / 100, antes, falta, perdonado: status === 'CANCELLED' ? (liga!.forgiven ?? 0) : perdonado },
       ],
       ['la lista', enLaLista?.remaining ?? null, status === 'DELIVERED' && falta > 0 ? falta : null],
+      ['el total de la lista', c(lista.owedTotal!), lista.items.reduce((suma, i) => suma + c(i.remaining!), 0)],
     ]
     return dicen.flatMap(([quienDice, dice, es]) =>
       JSON.stringify(dice) === JSON.stringify(es) ? [] : [`${quienDice}: ${JSON.stringify(dice)}, y es ${JSON.stringify(es)}`],
@@ -725,7 +739,11 @@ describe('Encargos: el dinero al azar', () => {
     const acordado = si(20) ? entre(1, 100) * 1000 : entre(100, 300_000)
     const antes = si(25) ? entre(0, Math.max(0, acordado - 2)) : 0
     const draft = { ...precio(acordado), depositAmount: si(50) ? Math.floor(acordado / 2) / 100 : 0 }
-    const nuevo = await crearEncargo(suyo.v, alta(await cliente(suyo.v), { draft, receivedBefore: antes / 100 || undefined }), quien(suyo))
+    const nuevo = await crearEncargo(
+      suyo.v,
+      alta(await cliente(suyo.v), { draft, receivedBefore: antes / 100 || undefined }),
+      quien({ ...suyo, staffId: recepcion }),
+    )
     const f = await aprobarPorPersonal(suyo.v, nuevo.id, { expectedVersion: nuevo.version, quoteNumber: 1 }, quien(suyo))
     const { publicToken: token } = await prisma.workOrder.findUniqueOrThrow({ where: { id: f.id } })
     const debe: Dinero = { acordado, antes, recibido: 0, perdonado: 0, falta: acordado - antes }
