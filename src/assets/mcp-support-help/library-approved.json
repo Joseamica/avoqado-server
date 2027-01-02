@@ -1139,7 +1139,7 @@
       ]
     },
     "dashboard/equipo/editar-persona": {
-      "sha256": "583f157cd6b3f8f11fda01e846c5fed19cc681e6ac70df836f5bd0acd9bd23ef",
+      "sha256": "65635904b84406bff0c49637363cdb2471b796d703d3d665a88729e08b965777",
       "requiredPermissions": [
         "teams:read",
         "teams:update"

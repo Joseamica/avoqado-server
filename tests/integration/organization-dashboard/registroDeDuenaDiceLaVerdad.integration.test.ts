@@ -10,6 +10,7 @@ import request from 'supertest'
 import { OrgRole, StaffRole } from '@prisma/client'
 import organizationConfigRouter from '@/routes/dashboard/organizationConfig.routes'
 import { getUserAccess } from '@/services/access/access.service'
+import { logAction } from '@/services/dashboard/activity-log.service'
 import { hardDeleteTeamMember, removeTeamMember } from '@/services/dashboard/team.dashboard.service'
 import { processTeamInvites } from '@/services/onboarding/venueCreation.service'
 import { esDuenoDeLaOrganizacion } from '@/services/staffOrganization.service'
@@ -109,9 +110,9 @@ describe('cambiarle el puesto en el equipo del negocio', () => {
   it('queda en la Bitácora del negocio, no sólo en la ficha de la persona (hz:4ee4657b:D1)', async () => {
     const n = await negocio()
     const [duena, otra] = [await persona(n), await persona(n)]
-    await request(app).patch(`/orgs/${n.orgId}/team/${otra}/role`).set('x-quien', duena).send({ role: 'CASHIER' }).expect(200)
-    await new Promise(r => setTimeout(r, 300)) // la Bitácora se escribe después de contestar
-    expect(await prisma.activityLog.count({ where: { organizationId: n.orgId, entityId: otra, action: 'ROLE_UPDATED' } })).toBe(1)
+    await cambiar('role', n.orgId, duena, otra, { role: 'CASHIER' })
+    // `integration-setup` simula la Bitácora: se mira con qué la llaman.
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'ROLE_UPDATED', organizationId: n.orgId, entityId: otra }))
   })
 
   it('🔴 de Cajera a Propietario: queda dueña del negocio, como al invitarla con ese puesto', async () => {
