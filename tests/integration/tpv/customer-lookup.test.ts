@@ -277,6 +277,56 @@ describe('TPV Customer Lookup - Integration Tests', () => {
       }
     })
 
+    // hz:2d85d6fc:D30: la regla del panel también para el nombre: cada palabra en nombre, apellido o correo, sin importar acentos.
+    describe('nombre y apellido juntos, y sin acentos (hz:2d85d6fc:D30)', () => {
+      const buscar = async (q: string, sinContacto = false) =>
+        (await customerTpvService.searchCustomers(testVenueId, q, 10, sinContacto)).map(c => c.firstName)
+
+      it.each(['Ana López', 'ana lopez', 'LÓPEZ  ana', 'lópez', 'Lopez', 'an lop'])('«%s» encuentra a Ana López', async q => {
+        expect(await buscar(q)).toEqual(['Ana'])
+        expect(await buscar(q, true)).toEqual(['Ana']) // igual para el puesto que no ve el contacto
+      })
+
+      it('todas las palabras tienen que estar: «Ana González» no es nadie', async () => {
+        expect(await buscar('Ana González')).toEqual([])
+      })
+
+      it('lo de siempre sigue: pedazo del correo, pedazo corto o con puntos del teléfono', async () => {
+        expect(await buscar('lopez@test')).toEqual(['Ana'])
+        expect(await buscar('lopez@test', true)).toEqual([])
+        expect(await buscar('543')).toEqual(['Carlos'])
+        const conPuntos = await prisma.customer.create({
+          data: { venueId: testVenueId, firstName: 'ConPuntos', lastName: 'Nguyễn', phone: '55.1234.0000' },
+        })
+        try {
+          expect(await buscar('55.1234')).toEqual(['ConPuntos'])
+          expect(await buscar('Nguyễn')).toEqual(['ConPuntos']) // una letra que la regla del panel no pliega
+        } finally {
+          await prisma.customer.delete({ where: { id: conPuntos.id } })
+        }
+      })
+
+      it('sólo guiones no es un teléfono: no trae a todo el negocio', async () => {
+        expect(await buscar('--')).toEqual([])
+      })
+
+      it('con más coincidencias que el tope, salen las de más visitas', async () => {
+        await prisma.customer.createMany({
+          data: Array.from({ length: 14 }, (_, i) => ({
+            venueId: testVenueId,
+            firstName: `Lote${i}`,
+            lastName: 'Núñez',
+            totalVisits: i,
+          })),
+        })
+        try {
+          expect(await buscar('lote nunez')).toEqual([13, 12, 11, 10, 9, 8, 7, 6, 5, 4].map(i => `Lote${i}`))
+        } finally {
+          await prisma.customer.deleteMany({ where: { venueId: testVenueId, lastName: 'Núñez' } })
+        }
+      })
+    })
+
     it('should return results with customer group info', async () => {
       const results = await customerTpvService.searchCustomers(testVenueId, 'María')
 
