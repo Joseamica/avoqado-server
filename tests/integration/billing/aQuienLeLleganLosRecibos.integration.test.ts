@@ -42,7 +42,7 @@ async function negocio() {
 }
 
 interface Persona {
-  registro?: { role: OrgRole; isActive?: boolean; leftAt?: Date }
+  registro?: { role: OrgRole; isActive?: boolean; leftAt?: Date; joinedAt?: Date }
   ficha?: { venueId: string; role?: StaffRole; active?: boolean }
   cuentaActiva?: boolean
   correo?: string
@@ -81,7 +81,7 @@ describe('a quién le llegan los recibos del plan de «centro»', () => {
     const n = await negocio()
     await persona(n.orgId, { ficha: { venueId: n.norte } })
     await persona(n.orgId, { ficha: { venueId: n.centro } })
-    const duena = await persona(n.orgId, { registro: { role: 'OWNER' } })
+    const duena = await persona(n.orgId, { registro: { role: 'OWNER' }, ficha: { venueId: n.norte } })
     expect(await correoDe(n.orgId, n.centro)).toBe(duena)
   })
 
@@ -94,9 +94,9 @@ describe('a quién le llegan los recibos del plan de «centro»', () => {
 
   it('🔴 nunca a quien ya no está: si no queda nadie, al correo del negocio', async () => {
     const n = await negocio()
-    await persona(n.orgId, { registro: { role: 'OWNER', isActive: false } })
-    await persona(n.orgId, { registro: { role: 'OWNER', leftAt: new Date() } })
-    await persona(n.orgId, { registro: { role: 'OWNER' }, cuentaActiva: false })
+    await persona(n.orgId, { registro: { role: 'OWNER', isActive: false }, ficha: { venueId: n.norte } })
+    await persona(n.orgId, { registro: { role: 'OWNER', leftAt: new Date() }, ficha: { venueId: n.norte } })
+    await persona(n.orgId, { registro: { role: 'OWNER' }, ficha: { venueId: n.norte }, cuentaActiva: false })
     await persona(n.orgId, { ficha: { venueId: n.centro, active: false } })
     await persona(n.orgId, { ficha: { venueId: n.centro }, cuentaActiva: false })
     await persona(n.orgId, { ficha: { venueId: n.centro, role: 'ADMIN' } })
@@ -104,16 +104,29 @@ describe('a quién le llegan los recibos del plan de «centro»', () => {
     expect(await correoDe(n.orgId, n.centro)).toBe(n.email)
   })
 
+  // Desactivarla o bajarla en el equipo del negocio sólo cambia sus fichas: su registro puede seguir diciendo que es dueña.
+  it.each([
+    ['la desactivaron', { role: 'OWNER', active: false }],
+    ['la bajaron a gerente', { role: 'MANAGER' }],
+    ['la quitaron y ya no tiene ninguna ficha', null],
+  ] as const)('🔴 a una dueña que sólo lo es en su registro tampoco: %s', async (_caso, ficha) => {
+    const n = await negocio()
+    await persona(n.orgId, { registro: { role: 'OWNER' }, ficha: ficha ? { venueId: n.centro, ...ficha } : undefined })
+    expect(await correoDe(n.orgId, n.centro)).toBe(n.email)
+    const socia = await persona(n.orgId, { registro: { role: 'OWNER' }, ficha: { venueId: n.norte } })
+    expect(await correoDe(n.orgId, n.centro)).toBe(socia)
+  })
+
   it('🔴 ni a una cuenta que sólo entra con PIN: su correo es inventado y no le llega a nadie', async () => {
     const n = await negocio()
-    await persona(n.orgId, { registro: { role: 'OWNER' }, correo: `tpv-${unico('pin')}@internal.avoqado.io` })
+    await persona(n.orgId, { registro: { role: 'OWNER' }, ficha: { venueId: n.centro }, correo: `tpv-${unico('pin')}@internal.avoqado.io` })
     expect(await correoDe(n.orgId, n.centro)).toBe(n.email)
   })
 
   it('con dos dueñas, siempre a la misma: la que entró primero', async () => {
     const n = await negocio()
-    const primera = await persona(n.orgId, { registro: { role: 'OWNER' } })
-    await persona(n.orgId, { registro: { role: 'OWNER' } })
+    await persona(n.orgId, { registro: { role: 'OWNER' }, ficha: { venueId: n.centro } })
+    const primera = await persona(n.orgId, { registro: { role: 'OWNER', joinedAt: new Date('2020-01-01') }, ficha: { venueId: n.norte } })
     expect(await correoDe(n.orgId, n.centro)).toBe(primera)
     expect(await correoDe(n.orgId, n.norte)).toBe(primera)
   })
@@ -126,7 +139,7 @@ it.each([
 ])('🔴 las tres puertas eligen igual: %s', async (_puerta, abrir) => {
   const n = await negocio()
   await persona(n.orgId, { ficha: { venueId: n.norte } })
-  const duena = await persona(n.orgId, { registro: { role: 'OWNER' } })
+  const duena = await persona(n.orgId, { registro: { role: 'OWNER' }, ficha: { venueId: n.norte } })
   const { name, slug } = await prisma.venue.findUniqueOrThrow({ where: { id: n.centro }, select: { name: true, slug: true } })
   mockCliente.mockReset().mockResolvedValue(unico('cus'))
 

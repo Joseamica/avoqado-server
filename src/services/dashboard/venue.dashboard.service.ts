@@ -2188,7 +2188,8 @@ export async function updateVenuePaymentMethod(
  * El cliente de Stripe de una sucursal que todavía no lo tiene, para las tres puertas que lo crean: el portal, contratar el plan y guardar
  * una tarjeta. Su correo es a donde llegan los recibos y los avisos de cobro: la dueña del NEGOCIO; si no hay, un Propietario de ESTA
  * sucursal; si tampoco, el correo del negocio. Nunca quien ya no está, ni una cuenta que sólo entra con PIN (su correo es inventado)
- * (hz:4ee4657b:D2).
+ * (hz:4ee4657b:D2). Su registro de dueña no basta: a quien desactivaron o bajaron de puesto le puede seguir diciendo OWNER, así que
+ * también se le pide su puesto de Propietaria activo en alguna sucursal del negocio.
  */
 async function crearClienteDeStripe(venue: { id: string; name: string; slug: string; organizationId: string }): Promise<string> {
   const organization = await prisma.organization.findUniqueOrThrow({
@@ -2199,7 +2200,16 @@ async function crearClienteDeStripe(venue: { id: string; name: string; slug: str
   const select = { staff: { select: { email: true, firstName: true, lastName: true } } }
   const contacto =
     (await prisma.staffOrganization.findFirst({
-      where: { organizationId: venue.organizationId, role: 'OWNER', isActive: true, leftAt: null, staff: conCorreoVigente },
+      where: {
+        organizationId: venue.organizationId,
+        role: 'OWNER',
+        isActive: true,
+        leftAt: null,
+        staff: {
+          ...conCorreoVigente,
+          venues: { some: { role: 'OWNER', active: true, venue: { organizationId: venue.organizationId } } },
+        },
+      },
       select,
       orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
     })) ??
