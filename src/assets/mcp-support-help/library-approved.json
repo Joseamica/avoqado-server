@@ -107,7 +107,7 @@
       ]
     },
     "android/clientes/canjear-credito": {
-      "sha256": "a9b8eea8e4083285e472d39b1056615d1e53d96c60364f5981d883843ee8a527",
+      "sha256": "f7c6f3936b678d32d5c16e6f7c6b686a9745e42fa8681fee70b7bf96360fa8a9",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
@@ -123,7 +123,7 @@
       "gateKind": "FEATURE"
     },
     "android/clientes/clases-que-le-quedan-a-un-cliente": {
-      "sha256": "4c206d41320c253cd86989919a4370550812f7a55fa1720e8190a814571efa63",
+      "sha256": "9962ee35772ab23a378be5b00c7a6f21e70862f10421d8705a7343649455f7e8",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read"
@@ -147,7 +147,7 @@
       "requiredPermissions": []
     },
     "android/clientes/vender-un-paquete-de-clases": {
-      "sha256": "bdf93fc1843632ccca000b3e0889f87200e947f04b12e5d3f7e114063cf0fc4f",
+      "sha256": "8d35acdc7e44dd5226115bf9404b71dc74780b32424e3786ffbaa72efb19e3d0",
       "requiredPermissions": [
         "creditPacks:read",
         "creditPacks:sell",
@@ -224,7 +224,7 @@
       ]
     },
     "android/cobro/dividir-la-cuenta": {
-      "sha256": "ff2f13de4d4b370f1324137e705d96e4cfbf33939b2114e93aa75958f24cc5bd",
+      "sha256": "4162cc4344b80842b8dafd7fcbdbd2e3bd5bb18be3cf151d7818276ec8ae04e6",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -255,7 +255,7 @@
       "requiredPermissions": []
     },
     "android/cocina/marcar-comanda-lista": {
-      "sha256": "8ba0301db0c214c9cce7b7924aacc2b181e2f510a672b642b1c83b3fda8c4e2a",
+      "sha256": "5f1ce5a99fea5235bb035db18ded8491e63cf49b9208230a4873aff2e0ffa903",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -2566,7 +2566,7 @@
       ]
     },
     "windows/clientes/canjear-credito": {
-      "sha256": "f734c6748558e1d853f06a628d28d5f471ccf4358cb9a16d33286de4ae2994cd",
+      "sha256": "3fe4675907ac7338bff169e65f811ef9d148055a7fe6eb9eadc2445337be03df",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
@@ -2582,7 +2582,7 @@
       "gateKind": "FEATURE"
     },
     "windows/clientes/clases-que-le-quedan-a-un-cliente": {
-      "sha256": "5e9ac739169da04eb6ef1e1ea40ea6bf50fea63da24866f4ef2739f9f0fe9443",
+      "sha256": "4ac82cc54e510646041669447a218d0b4bdcd941408aa122066ffc309741f147",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read"
@@ -2606,7 +2606,7 @@
       "requiredPermissions": []
     },
     "windows/clientes/vender-un-paquete-de-clases": {
-      "sha256": "cfc7a876747084ea77db86d142b719c13012ca604171042b2e765bac6a7bc385",
+      "sha256": "9220cf94b5a31929d81b834806154eb14b9f605f3adcca5dfc6bf37088258bdf",
       "requiredPermissions": [
         "creditPacks:read",
         "creditPacks:sell",
@@ -2689,7 +2689,7 @@
       ]
     },
     "windows/cobro/dividir-la-cuenta": {
-      "sha256": "e5a0ddc2c547610a6624e26af55fa2f30011cbec33fb9277131c7534cb75f278",
+      "sha256": "d914c03f833b1ffefd528832770ef0b3553bd7d5702a271dfd8e155c41b6c695",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2720,7 +2720,7 @@
       "requiredPermissions": []
     },
     "windows/cocina/marcar-comanda-lista": {
-      "sha256": "b2dcac21e7e4549dd8ea58b1cd804fff7ec4d5e52efd6c7570146971257891a3",
+      "sha256": "fdf5f19cbb73834d7b0c3e08fb3359134efab8fffcda2b84029d0492469dad7e",
       "requiredPermissions": [
         "orders:read",
         "orders:update"

@@ -46,7 +46,7 @@ En el carrito de *Cobrar*, usa *Dividir importe* para cobrar por separado. Para 
 - Si tu versión es anterior a la 2.25.88 y divides desde *Acciones* de la mesa, puede cobrar de más sin avisar si otra caja baja la cuenta en ese momento: revisa cuánto falta antes de cobrar cada parte.
 - Al dividir *Por producto* en *Cobrar*, la cocina recibe todos los productos con el primer cobro. Desde la 2.25.87, los cobros que siguen no los repiten: si entre uno y otro agregas un producto o le cambias la nota a uno, sale otra comanda sólo con eso. Con una versión anterior, la cocina recibe otra vez lo que faltaba por cobrar: avísale que no lo prepare de nuevo y actualiza la app.
 - Con un solo renglón en la venta no sale *Por producto*: usa *Partes iguales* o *Monto personalizado*.
-- Si la venta lleva una membresía, sale «Las membresías se cobran en un solo pago…»: cóbrala por separado o quítala del carrito para dividir.
+- Si la venta lleva un paquete de clases, sale «Los paquetes se cobran en un solo pago…» (antes, «Las membresías»): cóbralo por separado o quítalo del carrito para dividir.
 - En una mesa, desde la 2.25.87, si ya elegiste propina y divides en *Partes iguales* o *Monto personalizado*, sale «Al dividir se quita la propina de $… que ya estaba elegida.»: cada persona elige la suya con *+ Agregar propina* antes de pagar. Con una versión anterior no se quita y la acaba pagando la última persona: toca *Propina ✎*, elige *Sin propina* y luego divide.
 
 ## Sin internet
