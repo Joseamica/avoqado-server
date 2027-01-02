@@ -1675,10 +1675,14 @@ export async function juzgarDescuentosDeRenglonEnTx(
     by: ['suggestedProductId', 'linkedDiscountId'],
     where: {
       venueId,
-      status: 'ACTIVE',
-      OR: aMano.flatMap(({ renglon, discount }) =>
-        renglon.productId ? [{ suggestedProductId: renglon.productId, linkedDiscountId: discount.id }] : [],
-      ),
+      OR: aMano.flatMap(({ renglon, discount }) => {
+        if (!renglon.productId) return []
+        // Vendida sin red: la regla pudo apagarse antes de que subiera, y la cajera cumplió. Basta que haya existido.
+        const yaTermino = enLaCola && renglon.descuentoSugerido === true
+        return [
+          { suggestedProductId: renglon.productId, linkedDiscountId: discount.id, ...(yaTermino ? {} : { status: 'ACTIVE' as const }) },
+        ]
+      }),
     },
   })
   // Un renglón partido lleva el mismo código en sus dos mitades: se reclama una vez.
@@ -1717,7 +1721,7 @@ const descuentoDeRenglonSinCodigo = (nombre: string, pin: ReclamoDelPinDeCuenta 
             ? 'se autorizó con un PIN que ya se usó en otra venta (también si se canceló)'
             : 'necesita otra vez la autorización de un gerente'
   return new ForbiddenError(
-    `El descuento «${nombre}» ${razon}. Quita el producto que lo lleva y vuelve a agregarlo con su descuento para pedir el PIN.`,
+    `El descuento «${nombre}» ${razon}. Quita el producto que lo lleva y vuelve a agregarlo sin descuento, o con él para pedir el PIN.`,
     DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
   )
 }

@@ -279,5 +279,8 @@ describe('D27 · el descuento de un producto en «Cobrar»', () => {
     expect((await vender('cajera', [sugerido(cremaId)])).r.status).toBe(403)
     await prisma.upsellRule.update({ where: { id: regla.id }, data: { status: 'INACTIVE' } })
     expect((await vender('cajera', [sugerido(jabonId)])).r.status).toBe(403)
+    // Vendida sin red mientras estaba prendida y subida después: la cajera cumplió, no se le marca (auditoría del código r1 #2).
+    const tarde = await vender('cajera', [sugerido(jabonId)], { isOfflineReplay: true, createdAtLocal: Date.now() })
+    expect([tarde.r.status, await marcas(tarde.orderId)]).toEqual([201, []])
   })
 })
