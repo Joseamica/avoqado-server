@@ -80,14 +80,14 @@ afterAll(async () => {
 
 describe('sucursalesDelDueno', () => {
   let a: string, b: string
-  let a1: string, a2: string, b1: string, b2: string
+  let a1: string, a2: string, b1: string
   beforeAll(async () => {
     a = await negocio()
     b = await negocio()
     a1 = await sucursal(a)
     a2 = await sucursal(a)
     b1 = await sucursal(b)
-    b2 = await sucursal(b)
+    await sucursal(b) // la otra de B: aquí nadie es su dueña
   })
 
   it('dueña de A y mesera en B: sólo las de A', async () => {
@@ -118,14 +118,12 @@ describe('sucursalesDelDueno', () => {
     expect(await suyas(id)).toEqual([a1, a2, b1].sort())
   })
 
-  it('dueña sólo por ficha: con membresía activa, toda la organización; sin ella, sólo esa sucursal', async () => {
+  it('dueña sólo por ficha: sólo esa sucursal, sea o no miembro del negocio (hz:0817eb11:D2)', async () => {
     const con = await persona({ organizaciones: [[b, 'MEMBER']], fichas: [[b1, 'OWNER']] })
-    expect(await suyas(con)).toEqual([b1, b2].sort())
-
     const sinFila = await persona({ fichas: [[b1, 'OWNER']] })
     const apagada = await persona({ organizaciones: [[b, 'MEMBER', { isActive: false }]], fichas: [[b1, 'OWNER']] })
     const seFue = await persona({ organizaciones: [[b, 'MEMBER', { leftAt: new Date() }]], fichas: [[b1, 'OWNER']] })
-    for (const id of [sinFila, apagada, seFue]) expect(await suyas(id)).toEqual([b1])
+    for (const id of [con, sinFila, apagada, seFue]) expect(await suyas(id)).toEqual([b1])
   })
 
   it('un negocio que dejó no se abre, aunque su fila siga diciendo OWNER', async () => {
@@ -162,11 +160,12 @@ describe('sucursalesDelDueno', () => {
     expect((await sucursalesDeLaOrganizacion(org)).map(s => s.id).sort()).toEqual(esperadas)
   })
 
-  it('persona dada de baja, o dueña de la organización con ficha ADMIN: []', async () => {
+  it('dueña del negocio: todas las suyas, tenga la ficha que tenga (hz:0817eb11:D2); dada de baja, ninguna', async () => {
     const dadaDeBaja = await persona({ organizaciones: [[a, 'OWNER']], fichas: [[a1, 'OWNER']], active: false })
     const conFichaAdmin = await persona({ organizaciones: [[a, 'OWNER']], fichas: [[a1, 'ADMIN']] })
     const fichaApagada = await persona({ organizaciones: [[a, 'OWNER']], fichas: [[a1, 'OWNER', false]] })
-    for (const id of [dadaDeBaja, conFichaAdmin, fichaApagada, 'no-existe']) expect(await suyas(id)).toEqual([])
+    for (const id of [conFichaAdmin, fichaApagada]) expect(await suyas(id)).toEqual([a1, a2].sort())
+    for (const id of [dadaDeBaja, 'no-existe']) expect(await suyas(id)).toEqual([])
   })
 
   it('un SUPERADMIN no entra por aquí, aunque además tenga una ficha OWNER: su sesión no es de dueño', async () => {
@@ -233,6 +232,15 @@ describe('panelDeLaSesion.entry', () => {
     const panel = await panelDeLaSesion(id, SIN_MARCA_BLANCA)
     expect(panel.entry).toEqual({ kind: 'ORGANIZATION', organizationId: suyos[0] })
     expect(panel.organizations).toHaveLength(2)
+  })
+
+  it('dueña de dos sucursales de un negocio ajeno: ALL, porque la pantalla de ese negocio no es suya (hz:0817eb11:D2)', async () => {
+    const org = await negocio()
+    const suyasAhi = [await sucursal(org, { vendio: true }), await sucursal(org, { vendio: true })]
+    await sucursal(org, { vendio: true })
+    const id = await persona({ organizaciones: [[org, 'MEMBER']], fichas: suyasAhi.map(v => [v, 'OWNER']) })
+    expect(await entrada(id)).toEqual({ kind: 'ALL' })
+    expect(await suyas(id)).toEqual(suyasAhi.sort())
   })
 
   it('una que vende y otra que nunca ha vendido: null', async () => {

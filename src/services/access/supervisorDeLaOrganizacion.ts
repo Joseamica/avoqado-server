@@ -4,7 +4,7 @@
  * Pasa un superadmin de verdad, quien tenga una fila ACTIVA de sucursal de esa organización con
  * rol MANAGER, ADMIN, OWNER o SUPERADMIN (los supervisores de PlayTelecom son MANAGER de
  * sucursal y MEMBER de la org: un candado sólo por `OrgRole` los dejaría fuera), o quien sea
- * OWNER o ADMIN de la organización (fila activa). El piso (cajero, mesero/promotor, hostess,
+ * OWNER o ADMIN de la organización (fila activa que cuenta: `registroQueCuenta`). El piso (cajero, mesero/promotor, hostess,
  * cocina, viewer) nunca pasa.
  *
  * La comparten la puerta de la organización (`requireOrgManager`, que la recibe por `:orgId`) y
@@ -12,6 +12,7 @@
  * módulo, sin efectos, como `duenoDeEstaOrganizacion.ts`.
  */
 import prisma from '../../utils/prismaClient'
+import { registroQueCuenta } from './registroQueCuenta'
 import { esSuperadminDeLaSesion, esSuperadminReal } from './rolVigente'
 
 export const ROLES_DE_SUPERVISOR_EN_SUCURSAL = ['SUPERADMIN', 'OWNER', 'ADMIN', 'MANAGER'] as const
@@ -58,6 +59,7 @@ export async function esSupervisorOMasDeLaOrganizacion(
         isActive: true,
         staff: { active: true },
         role: { in: [...ROLES_DE_SUPERVISOR_EN_LA_ORG] },
+        ...registroQueCuenta(organizationId),
       },
       select: { id: true },
     }),

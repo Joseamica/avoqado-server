@@ -260,11 +260,14 @@ describe('lo que no cambia', () => {
     expect((await sesionDelPanel(id, equipo.orgId)).onboardingCompleted).toBe(true)
   })
 
-  it('invitada como gerente y no como dueña: su alta sigue pendiente, igual que hoy', async () => {
+  // En su propio negocio manda como dueña aunque la ficha diga gerente (hz:0817eb11:D2). Con `onboardingCompleted` en falso, el panel la
+  // mandaría al asistente: la sucursal del equipo ya le sale como OWNER (`soloTieneSuAltaAMedias`). Antes entraba por su ficha de gerente.
+  it('invitada como gerente a su propio negocio: entra a su panel, y la marca de la organización tampoco se toca', async () => {
     const duena = await altaPropia('gerente', { sucursalPropia: true })
     const equipo = await sucursalDelEquipo('gerente', { mode: 'existing', id: duena.orgId }, duena.email, 'MANAGER')
     await aceptar(equipo.token)
-    expect(await sesionDelPanel(duena.staffId, duena.orgId)).toMatchObject({ onboardingCompleted: false, sucursalNueva: equipo.venueId })
+    expect(await sesionDelPanel(duena.staffId, duena.orgId)).toMatchObject({ onboardingCompleted: true, sucursalNueva: equipo.venueId })
+    expect((await marcas(duena.orgId)).onboardingCompletedAt).toBeNull()
   })
 })
 

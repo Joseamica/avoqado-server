@@ -20,6 +20,7 @@ import { moduleService, MODULE_CODES } from '../../services/modules/module.servi
 import * as salesGoalService from '../../services/dashboard/commission/sales-goal.service'
 import * as goalResolutionService from '../../services/dashboard/commission/goal-resolution.service'
 import prisma from '../../utils/prismaClient'
+import { puedeLeerLoDeTodaLaOrg } from '@/services/access/duenoDeEstaOrganizacion'
 import { logAction } from '../../services/dashboard/activity-log.service'
 import { resolveStoresAnalysisVenueIds } from '../../services/organization-dashboard/storesAnalysisScope.service'
 import * as supervisorSalesExportService from '../../services/organization-dashboard/supervisorSalesExport.service'
@@ -29,7 +30,11 @@ import { updateOrgTpvDefaultsSchema } from '../../schemas/dashboard/tpv.schema'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { soloElDuenoDeLaOrgCambia } from '../../middlewares/soloElDuenoDeLaOrgCambiaAjustesDeLaOrg.middleware'
 import { esSupervisorOMasDeLaOrganizacion, MENSAJE_SE_REQUIERE_SUPERVISOR } from '../../services/access/supervisorDeLaOrganizacion'
-import { revisarCambioDeSucursales } from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
+import {
+  puestoAlDarle,
+  puestoSiBaja,
+  revisarCambioDeSucursales,
+} from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
 import { assertCanAddSeatsBulk, lockSeatCap } from '../../services/access/seatCap.service'
 import { StaffRole } from '@prisma/client'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
@@ -814,7 +819,6 @@ router.get('/zones', lecturaDeLaCadena, async (req: Request, res: Response, next
 router.get('/team', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
-    const userId = (req as any).authContext?.userId
     const scope = (req.query.scope as string) || 'venue'
     const orgId = await getOrgIdFromVenue(venueId)
 
@@ -826,21 +830,8 @@ router.get('/team', lecturaDeLaCadena, async (req: Request, res: Response, next:
       })
     }
 
-    // Check if the requesting user is an org-level OWNER
-    const staffOrg = await prisma.staffOrganization.findFirst({
-      // 🔴 Membresía ACTIVA: un dueño dado de baja no ve el personal (Codex, 24-sep).
-      where: { staffId: userId, organizationId: orgId, isActive: true },
-      select: { role: true },
-    })
-    const isOrgOwner = staffOrg?.role === 'OWNER'
-
-    // Also check venue-level role (OWNER or SUPERADMIN see all).
-    // 🔴 El rol RESUELTO para ESTE negocio (`req.access`, de verifyAccess), no el del token: con el
-    // token de otra organización, una mesera de aquí veía correos y teléfonos de todo el personal.
-    const venueRole = (req as any).access?.role
-    const isVenueOwner = venueRole === 'OWNER' || venueRole === 'SUPERADMIN'
-
-    const canViewAllOrgStaff = isOrgOwner || isVenueOwner
+    // Correos y teléfonos de TODO el personal: la dueña de la organización, no la de una sucursal (hz:0817eb11:D2).
+    const canViewAllOrgStaff = await puedeLeerLoDeTodaLaOrg((req as any).authContext, orgId)
     const showAllOrgStaff = canViewAllOrgStaff && scope === 'org'
 
     let staffOrgs
@@ -962,6 +953,14 @@ router.post('/admin/reset-password/:userId', whiteLabelAccess, async (req: Reque
       })
     }
 
+    // La dueña de UNA sucursal, sólo a quien trabaja en ella (hz:0817eb11:D2).
+    if (
+      !(await puedeLeerLoDeTodaLaOrg(authContext, orgId)) &&
+      !(await prisma.staffVenue.findFirst({ where: { staffId: userId, venueId, active: true }, select: { id: true } }))
+    ) {
+      return res.status(403).json({ success: false, error: 'forbidden', message: 'Esa persona no trabaja en esta sucursal.' })
+    }
+
     // La bitácora la escribe el servicio (organización y esta sucursal).
     const result = await organizationDashboardService.resetUserPassword(orgId, userId, authContext?.userId, venueId)
 
@@ -1041,9 +1040,9 @@ router.patch(
       const toAdd = validVenueIds.filter(id => !currentActiveIds.has(id))
       const toRemove = Array.from(currentActiveIds).filter(id => !requestedIds.has(id))
 
-      // Get the user's role from the requesting venue (use as default for new assignments)
-      const currentVenueAssignment = currentAssignments.find(a => a.venueId === venueId)
-      const defaultRole = currentVenueAssignment?.role || 'VIEWER'
+      // Una tienda que nunca tuvo nace con su puesto de la sucursal de la petición; la que ya tuvo vuelve con el suyo (hz:52db422d:D4).
+      const rolNuevo = puestoAlDarle(currentAssignments, venueId, StaffRole.VIEWER)
+      const puestoEn = (id: string) => puestoAlDarle(currentAssignments, id, rolNuevo)
 
       // ── Quién puede tocar a quién (todo ANTES de escribir) — las MISMAS reglas que la puerta de la org ──
       // El nivel del que actúa por su sucursal: el rol que `checkPermission` resolvió en ESTA sucursal.
@@ -1054,39 +1053,50 @@ router.patch(
         nivelDelActorEnSucursal: ROLE_HIERARCHY[(req as any).resolvedRole as keyof typeof ROLE_HIERARCHY] ?? 0,
         filasDelObjetivo: currentAssignments,
         sucursalesPedidas: validVenueIds,
-        rolQueSeDa: defaultRole,
+        rolNuevo,
       })
       if (rechazo) return res.status(rechazo.status).json(rechazo.body)
 
       // Add new venue assignments. Cada sucursal que se le da ocupa un lugar de su plan: se cuenta y se escribe bajo el candado
       // del tope, como invitar (hz:6aeee04e:D1). Si una está llena, 403 SEAT_CAP_REACHED y no se le da ninguna.
       // Sin sucursales que dar no se abre transacción (Codex r1 #7). ponytail: 15 s para ~40 sucursales en serie.
-      if (toAdd.length)
-        await withDeadlockRetry(
-          async tx => {
-            await lockSeatCap(tx, toAdd)
-            // Con el candado: la que mientras tanto ya quedó activa (otra pestaña guardó lo mismo) ya tiene su lugar y no se cuenta
-            // otra vez (Codex r1 #4).
-            const yaActivas = await tx.staffVenue.findMany({
-              where: { staffId, venueId: { in: toAdd }, active: true },
-              select: { venueId: true },
-              take: toAdd.length,
-            })
-            const ganan = toAdd.filter(id => !yaActivas.some(f => f.venueId === id))
-            if (defaultRole !== StaffRole.SUPERADMIN) await assertCanAddSeatsBulk(ganan, { db: tx })
-            for (const addVenueId of toAdd) {
-              await tx.staffVenue.upsert({
-                where: { staffId_venueId: { staffId, venueId: addVenueId } },
-                update: { active: true, role: defaultRole },
-                create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
+      const filas = !toAdd.length
+        ? []
+        : await withDeadlockRetry(
+            async tx => {
+              await lockSeatCap(tx, toAdd)
+              // Con el candado: la que mientras tanto ya quedó activa (otra pestaña guardó lo mismo) ya tiene su lugar y no se cuenta
+              // otra vez (Codex r1 #4).
+              const yaActivas = await tx.staffVenue.findMany({
+                where: { staffId, venueId: { in: toAdd }, active: true },
+                select: { venueId: true },
+                take: toAdd.length,
               })
-            }
-          },
-          // Un bloqueo mutuo con «Desactivar»/«Activar» (apartan las fichas en otro orden) se repite (Codex r2 #2 y #3).
-          { etiqueta: 'store-team-venues', timeout: 15_000 },
-        )
-      for (const addVenueId of toAdd) {
+              const ganan = toAdd.filter(id => !yaActivas.some(f => f.venueId === id))
+              await assertCanAddSeatsBulk(
+                ganan.filter(id => puestoEn(id) !== StaffRole.SUPERADMIN),
+                { db: tx },
+              )
+              const escritas = []
+              for (const addVenueId of toAdd) {
+                escritas.push(
+                  await tx.staffVenue.upsert({
+                    where: { staffId_venueId: { staffId, venueId: addVenueId } },
+                    update: { active: true, ...puestoSiBaja(currentAssignments, addVenueId, rolNuevo) },
+                    create: { staffId, venueId: addVenueId, role: puestoEn(addVenueId), active: true },
+                  }),
+                )
+              }
+              return escritas
+            },
+            // Un bloqueo mutuo con «Desactivar»/«Activar» (apartan las fichas en otro orden) se repite (Codex r2 #2 y #3).
+            { etiqueta: 'store-team-venues', timeout: 15_000 },
+          )
+      const addedRoles: Array<{ venueId: string; venueName: string; role: StaffRole }> = [] // para que la pantalla diga con qué puesto quedó
+      for (const [i, addVenueId] of toAdd.entries()) {
+        const { role } = filas[i]
         const venueName = orgVenues.find(v => v.id === addVenueId)?.name || addVenueId
+        addedRoles.push({ venueId: addVenueId, venueName, role })
         logAction({
           staffId: authContext?.userId || null,
           venueId: addVenueId,
@@ -1094,7 +1104,7 @@ router.patch(
           action: 'VENUE_ASSIGNED',
           entity: 'Staff',
           entityId: staffId,
-          data: { venueId: addVenueId, venueName, role: defaultRole, fromVenueId: venueId },
+          data: { venueId: addVenueId, venueName, role, fromVenueId: venueId },
         })
       }
 
@@ -1123,7 +1133,7 @@ router.patch(
 
       res.json({
         success: true,
-        data: { added: toAdd.length, removed: toRemove.length },
+        data: { added: toAdd.length, removed: toRemove.length, addedRoles },
       })
     } catch (error) {
       next(error)
@@ -1626,6 +1636,20 @@ const requireOwnerPlus = (req: Request, res: Response, next: NextFunction) => {
 }
 
 const orgAttendanceAccess = [authenticateTokenMiddleware, verifyAccess({ requireWhiteLabel: true }), requireOwnerPlus]
+/** Leer lo de TODAS las sucursales: como en su puerta gemela `/organizations/:orgId/…`, la dueña del negocio y no la de una (hz:0817eb11:D2). */
+const soloLaDuenaDelNegocioLee = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { authContext } = req as any
+    const orgId = await getOrgIdFromVenue(req.params.venueId || authContext?.venueId)
+    if (orgId && !(await puedeLeerLoDeTodaLaOrg(authContext, orgId))) {
+      return res.status(403).json({ message: 'Sólo el Propietario del negocio puede ver esta información.' })
+    }
+    next()
+  } catch (error) {
+    next(error)
+  }
+}
+const orgAttendanceReadAccess = [...orgAttendanceAccess, soloLaDuenaDelNegocioLee]
 // 🔴 Escribir la config de checador/terminales de la org (aplica a TODAS sus sucursales): además, sólo el dueño de la ORG.
 const orgAttendanceWriteAccess = [...orgAttendanceAccess, soloElDuenoDeLaOrgCambia('ORG_ATTENDANCE_CONFIG')]
 
@@ -1633,7 +1657,7 @@ const orgAttendanceWriteAccess = [...orgAttendanceAccess, soloElDuenoDeLaOrgCamb
  * GET /dashboard/venues/:venueId/stores-analysis/org-attendance-config
  * Returns: Org-level attendance config (or null if not set)
  */
-router.get('/org-attendance-config', orgAttendanceAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/org-attendance-config', orgAttendanceReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -1729,7 +1753,7 @@ router.delete('/org-attendance-config', orgAttendanceWriteAccess, async (req: Re
  * GET /dashboard/venues/:venueId/stores-analysis/org-tpv-defaults
  * Returns: Full TpvSettings JSON for the org (or null if not set)
  */
-router.get('/org-tpv-defaults', orgAttendanceAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/org-tpv-defaults', orgAttendanceReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -1783,7 +1807,7 @@ router.put(
  * GET /dashboard/venues/:venueId/stores-analysis/org-tpv-defaults/stats
  * Returns: Terminal counts per venue in the org
  */
-router.get('/org-tpv-defaults/stats', orgAttendanceAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/org-tpv-defaults/stats', orgAttendanceReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)

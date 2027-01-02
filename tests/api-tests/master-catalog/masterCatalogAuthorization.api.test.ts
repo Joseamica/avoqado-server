@@ -219,7 +219,7 @@ describe('H1A Task 4 test-only organization authorization harness', () => {
       expect.objectContaining({
         select: expect.objectContaining({
           organizations: expect.objectContaining({
-            where: { organizationId: ROUTE_ORGANIZATION_ID, isActive: true, leftAt: null },
+            where: expect.objectContaining({ organizationId: ROUTE_ORGANIZATION_ID, isActive: true, leftAt: null }),
           }),
         }),
       }),

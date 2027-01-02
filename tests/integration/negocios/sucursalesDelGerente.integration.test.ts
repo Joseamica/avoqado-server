@@ -368,8 +368,7 @@ describe('cuáles ve juntas', () => {
       ],
     })
     expect(await delGerente(sinFicha)).toEqual({ ids: [], sinPlan: 0 })
-    expect(await ve(sinFicha)).toEqual(NADA)
-    await rechaza(sinFicha, '', SIN_VARIAS)
+    expect(await ve(sinFicha)).toEqual({ ...NADA, propias: [v1, v2, v3].sort() })
 
     const conFicha = await persona({
       organizaciones: [[org, 'OWNER']],
@@ -382,7 +381,12 @@ describe('cuáles ve juntas', () => {
     expect(await delGerente(conFicha)).toEqual({ ids: [], sinPlan: 0 })
     expect(await ve(conFicha)).toEqual({ ...NADA, propias: [v1, v2, v3].sort() })
 
-    // La dueña sólo por su ficha, con su membresía activa: las demás de ese negocio también son suyas.
+    for (const id of [sinFicha, conFicha]) expect(await sesionDe(id)).not.toHaveProperty('zonePanel')
+  })
+
+  it('la dueña de UNA sucursal que administra las demás: suya es sólo ésa (hz:0817eb11:D2)', async () => {
+    const org = await negocio()
+    const [v1, v2, v3] = [await sucursal(org), await sucursal(org), await sucursal(org, { pro: false })]
     const porFicha = await persona({
       organizaciones: [[org, 'MEMBER']],
       fichas: [
@@ -391,8 +395,8 @@ describe('cuáles ve juntas', () => {
         [v3, 'ADMIN'],
       ],
     })
-    expect(await delGerente(porFicha)).toEqual({ ids: [], sinPlan: 0 })
-    for (const id of [sinFicha, conFicha, porFicha]) expect(await sesionDe(id)).not.toHaveProperty('zonePanel')
+    expect(await ve(porFicha)).toEqual({ propias: [v1], deGerente: [v2], sinPlan: 1 })
+    expect(await sesionDe(porFicha)).toHaveProperty('zonePanel', { venues: 2 })
   })
 
   it('dueña en una y gerente en otra: las dos juntas, y puede todo sólo en la suya', async () => {
@@ -635,7 +639,7 @@ describe('la sesión y la ruta contestan lo mismo', () => {
     await coinciden(id, 2)
   })
 
-  it('dueña sin ninguna ficha de dueña: lo suyo no cuenta para llegar a dos', async () => {
+  it('dueña con ficha de administradora en lo suyo: cuenta igual que con la de dueña (hz:0817eb11:D2)', async () => {
     const [suyo, ajeno] = [await negocio(), await negocio()]
     const [propia, deGerente] = [await sucursal(suyo), await sucursal(ajeno)]
     const id = await persona({
@@ -645,7 +649,7 @@ describe('la sesión y la ruta contestan lo mismo', () => {
         [deGerente, 'MANAGER'],
       ],
     })
-    await coinciden(id, undefined)
+    await coinciden(id, 2)
   })
 
   it('dueña de un negocio con marca blanca y gerente en otro: la sesión no la ofrece, y la ruta sí abre', async () => {

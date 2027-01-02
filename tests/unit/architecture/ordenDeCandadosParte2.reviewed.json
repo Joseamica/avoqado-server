@@ -613,8 +613,8 @@
     },
     "src/routes/dashboard/organizationConfig.routes.ts#(module)": {
       "etiqueta": "org-team",
-      "cantidad": 2,
-      "nota": "hz:4f44541a:D9 (Codex r2 #3): «Desactivar» de «Usuarios» de la organización toma membresía y luego fichas; «Eliminar mi cuenta» y la baja del equipo del CRM, al revés. La red repite el bloqueo mutuo; el cuerpo sólo lee y escribe en la base (la bitácora va después del commit). hz:6aeee04e:D1: la segunda es «Sucursales» de una persona (tope de usuarios + fichas); también sólo toca la base y la bitácora va después del commit."
+      "cantidad": 3,
+      "nota": "hz:4f44541a:D9 (Codex r2 #3): «Desactivar» de «Usuarios» de la organización toma membresía y luego fichas; «Eliminar mi cuenta» y la baja del equipo del CRM, al revés. La red repite el bloqueo mutuo; el cuerpo sólo lee y escribe en la base (la bitácora va después del commit). hz:6aeee04e:D1: la segunda es «Sucursales» de una persona (tope de usuarios + fichas); también sólo toca la base y la bitácora va después del commit. hz:0817eb11:D2: la tercera es el puesto de una persona (membresías de dueña y luego fichas); la bitácora va después del commit."
     },
     "src/routes/dashboard/storesAnalysis.routes.ts#(module)": {
       "etiqueta": "store-team-venues",

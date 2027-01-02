@@ -33,6 +33,7 @@ import { CODIGOS_DE_PILOTO } from '../access/basePlan.service'
 import { utmLegible } from './atribucionLegible'
 import { esCorreoDemo } from '@/services/demo/candadoDemo'
 import { puestoSinPanel } from '@/services/access/accesoAlPanel'
+import { regresaComoMiembro } from '@/services/staffOrganization.service'
 import {
   assertLegacyCatalogGovernanceForVenue,
   resolveLegacyCatalogActor,
@@ -846,6 +847,7 @@ export async function processTeamInvites(
         })
       } else {
         // Existing staff — ensure they have StaffOrganization for this org
+        await regresaComoMiembro(organizationId, [staff.id])
         await prisma.staffOrganization.upsert({
           where: {
             staffId_organizationId: {

@@ -43,4 +43,4 @@ Algunos ajustes valen para todo tu negocio, no sólo para una sucursal. El más 
 
 - ¿No encuentras un botón para agregarla? Es normal: ese botón sólo le sale al equipo de Avoqado.
 - ¿Ya te avisaron y no la ves en la lista? Cierra sesión y vuelve a entrar con el mismo correo de siempre. Si sigue sin salir, escribe *persona* en este chat.
-- ¿Tu equipo no la ve? Cada persona ve sólo las sucursales donde está dada de alta: invítala también en la nueva, desde *RH* › *Personas*.
+- ¿Tu equipo no la ve? Cada persona ve sólo las sucursales donde está dada de alta: invítala también en la nueva, desde *RH* › *Personas*. Al dueño del negocio le salen todas sin invitarlo; quien es *Propietario* de una sola sucursal ve sólo ésa.
