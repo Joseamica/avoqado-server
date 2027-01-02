@@ -16282,7 +16282,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/inventory/productWizard.controller.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+        "sourceRef": "3871b891535347d870ab82327c317ce9ef59b92c"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/payment.dashboard.controller.ts": [
@@ -16476,7 +16476,7 @@
     "avoqado-web-dashboard:avoqado-server/src/middlewares/checkPermission.middleware.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+        "sourceRef": "3871b891535347d870ab82327c317ce9ef59b92c"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -16519,12 +16519,6 @@
       {
         "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
         "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697"
-      }
-    ],
-    "avoqado-web-dashboard:avoqado-server/src/middlewares/validation.ts": [
-      {
-        "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard.routes.ts": [
@@ -16896,7 +16890,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+        "sourceRef": "3871b891535347d870ab82327c317ce9ef59b92c"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/manualPayment.routes.ts": [
@@ -17051,12 +17045,6 @@
         "sourceRef": "1c1d2ad51592f8fc3267e2f4fa8f33ceeb5a0dcf"
       }
     ],
-    "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/inventory.schema.ts": [
-      {
-        "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
-      }
-    ],
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/serviceCharge.schema.ts": [
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
@@ -17066,7 +17054,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/access/basePlan.service.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+        "sourceRef": "3871b891535347d870ab82327c317ce9ef59b92c"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/access/repartoDePlanes.ts": [
@@ -17458,7 +17446,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+        "sourceRef": "3871b891535347d870ab82327c317ce9ef59b92c"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/productWizard.service.ts": [
@@ -18665,12 +18653,6 @@
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
-    "avoqado-web-dashboard:avoqado-server/src/utils/zodEnEspanol.ts": [
-      {
-        "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
-      }
-    ],
     "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/data/repository/HeartbeatRepository.kt": [
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
@@ -18770,7 +18752,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+        "sourceRef": "3871b891535347d870ab82327c317ce9ef59b92c"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -19022,7 +19004,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+        "sourceRef": "3871b891535347d870ab82327c317ce9ef59b92c"
       },
       {
         "pagina": "dashboard/menu/eliminar-producto",
@@ -19386,7 +19368,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+        "sourceRef": "3871b891535347d870ab82327c317ce9ef59b92c"
       },
       {
         "pagina": "dashboard/menu/importar-menu",
@@ -19420,7 +19402,7 @@
     "avoqado-web-dashboard:src/features/master-catalog/errors.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+        "sourceRef": "3871b891535347d870ab82327c317ce9ef59b92c"
       }
     ],
     "avoqado-web-dashboard:src/features/product-variants/components/VariantNotice.tsx": [
@@ -19724,7 +19706,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+        "sourceRef": "3871b891535347d870ab82327c317ce9ef59b92c"
       },
       {
         "pagina": "dashboard/menu/eliminar-producto",
@@ -19920,7 +19902,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+        "sourceRef": "3871b891535347d870ab82327c317ce9ef59b92c"
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
@@ -19988,7 +19970,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+        "sourceRef": "3871b891535347d870ab82327c317ce9ef59b92c"
       },
       {
         "pagina": "dashboard/menu/eliminar-producto",
@@ -21504,13 +21486,13 @@
     "avoqado-web-dashboard:src/pages/Inventory/components/ProductOptionalSection.tsx": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+        "sourceRef": "3871b891535347d870ab82327c317ce9ef59b92c"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/ProductTypeSelectorModal.tsx": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+        "sourceRef": "3871b891535347d870ab82327c317ce9ef59b92c"
       },
       {
         "pagina": "dashboard/menu/producto-con-tallas-y-colores",
@@ -21532,7 +21514,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+        "sourceRef": "3871b891535347d870ab82327c317ce9ef59b92c"
       },
       {
         "pagina": "dashboard/menu/poner-foto-a-un-producto",
@@ -21708,7 +21690,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+        "sourceRef": "3871b891535347d870ab82327c317ce9ef59b92c"
       },
       {
         "pagina": "dashboard/menu/eliminar-producto",
@@ -21752,7 +21734,7 @@
     "avoqado-web-dashboard:src/pages/Menu/Products/components/MarcaDelProductoField.tsx": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+        "sourceRef": "3871b891535347d870ab82327c317ce9ef59b92c"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Products/components/ProductGroupDialog.tsx": [
@@ -23192,7 +23174,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+        "sourceRef": "3871b891535347d870ab82327c317ce9ef59b92c"
       },
       {
         "pagina": "dashboard/menu/eliminar-producto",
@@ -23400,7 +23382,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+        "sourceRef": "3871b891535347d870ab82327c317ce9ef59b92c"
       }
     ],
     "avoqado-web-dashboard:src/services/menu.service.ts": [
