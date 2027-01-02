@@ -295,9 +295,12 @@ describe('TPV Customer Lookup - Integration Tests', () => {
         expect(await buscar('lopez@test')).toEqual(['Ana'])
         expect(await buscar('lopez@test', true)).toEqual([])
         expect(await buscar('543')).toEqual(['Carlos'])
-        const conPuntos = await prisma.customer.create({ data: { venueId: testVenueId, firstName: 'ConPuntos', phone: '55.1234.0000' } })
+        const conPuntos = await prisma.customer.create({
+          data: { venueId: testVenueId, firstName: 'ConPuntos', lastName: 'Nguyễn', phone: '55.1234.0000' },
+        })
         try {
           expect(await buscar('55.1234')).toEqual(['ConPuntos'])
+          expect(await buscar('Nguyễn')).toEqual(['ConPuntos']) // una letra que la regla del panel no pliega
         } finally {
           await prisma.customer.delete({ where: { id: conPuntos.id } })
         }

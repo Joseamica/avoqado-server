@@ -219,8 +219,8 @@ export async function findCustomerByEmail(
  * For search box in TPV that accepts any input
  *
  * hz:2d85d6fc:D30: la regla del panel también para el nombre (cada palabra en nombre, apellido o correo, sin acentos): «Ana López»
- * no encontraba a nadie, porque se comparaba entero contra cada campo. Lo que esa regla no mira se sigue buscando como antes: los
- * dígitos dentro de un nombre o correo, y un pedazo de teléfono corto (menos de 4) o escrito con puntos.
+ * no encontraba a nadie, porque se comparaba entero contra cada campo. Lo que esa regla no mira se sigue buscando como antes:
+ * dígitos en un nombre o correo, letras que no pliega («Nguyễn») y un pedazo de teléfono corto (menos de 4) o con puntos.
  *
  * @param venueId - Venue ID (multi-tenant filter)
  * @param query - Search query (searches firstName, lastName, email, phone)
@@ -242,12 +242,9 @@ export async function searchCustomers(
   const busqueda = interpretarBusquedaDeClientes(searchTerm, { sinContacto })
   const ids = busqueda ? await losPrimeros(venueId, busqueda, limit) : []
   const entero = { contains: searchTerm, mode: 'insensitive' as const }
-  const comoAntes: Prisma.CustomerWhereInput[] =
-    busqueda?.kind === 'PHONE'
-      ? [{ firstName: entero }, { lastName: entero }, { email: entero }]
-      : !sinContacto && /\d/.test(searchTerm)
-        ? [{ phone: { contains: searchTerm.replace(/[\s\-()]/g, ''), mode: 'insensitive' } }]
-        : []
+  const comoAntes: Prisma.CustomerWhereInput[] = sinContacto ? [] : [{ firstName: entero }, { lastName: entero }, { email: entero }]
+  if (!sinContacto && busqueda?.kind !== 'PHONE' && /\d/.test(searchTerm))
+    comoAntes.push({ phone: { contains: searchTerm.replace(/[\s\-()]/g, ''), mode: 'insensitive' } })
 
   const customers = await prisma.customer.findMany({
     where: {
