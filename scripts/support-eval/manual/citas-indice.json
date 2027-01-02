@@ -13416,7 +13416,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/domain/automaticos/PonAutomaticos.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+        "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/domain/models/Result.kt": [
@@ -13486,7 +13486,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+        "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/DeviceAlertBanner.kt": [
@@ -13824,7 +13824,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+        "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt": [
@@ -14052,7 +14052,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+        "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt": [
@@ -14066,7 +14066,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+        "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/InputTab.kt": [
@@ -14076,19 +14076,19 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+        "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/NumericKeypadView.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+        "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ProductDetailSheet.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+        "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt": [
@@ -14120,13 +14120,13 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+        "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartPanelView.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+        "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CustomerSelectorSheet.kt": [
@@ -14138,7 +14138,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/DescuentoDelClienteUi.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+        "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/CouponSubView.kt": [
@@ -14274,7 +14274,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/ordering/data/api/CustomerApiService.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+        "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/ordering/domain/OrderSyncCoordinator.kt": [
@@ -14286,7 +14286,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/api/PaymentApiService.kt": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+        "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/ledger/BlumonAttemptResolver.kt": [
@@ -15088,7 +15088,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+        "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/domain/model/AvailableDiscount.kt": [
@@ -15532,7 +15532,7 @@
     "avoqado-tpv:avoqado-server/src/routes/mobile.routes.ts": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+        "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8"
       }
     ],
     "avoqado-tpv:avoqado-server/src/routes/tpv.routes.ts": [
@@ -15638,7 +15638,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+        "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8"
       }
     ],
     "avoqado-tpv:avoqado-server/src/routes/tpv/onlineOrders.tpv.routes.ts": [
@@ -15682,7 +15682,7 @@
       },
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+        "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/dashboard/discountEngine.service.ts": [
@@ -15860,7 +15860,7 @@
     "avoqado-tpv:avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+        "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/shared/cargoPorRenglones.ts": [
@@ -15932,7 +15932,7 @@
     "avoqado-tpv:avoqado-server/src/services/tpv/order.tpv.service.ts": [
       {
         "pagina": "tpv/ventas/vender-con-cobrar",
-        "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0"
+        "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/tpv/shift.tpv.service.ts": [
