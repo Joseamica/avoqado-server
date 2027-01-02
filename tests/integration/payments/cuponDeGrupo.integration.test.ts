@@ -13,6 +13,7 @@ import {
   createOrderWithItems as crearEnPos,
   payCashOrder,
   removeOrderDiscount,
+  splitOrderItems,
   updateOrderDetails,
 } from '@/services/mobile/order.mobile.service'
 import { applyCouponCode, validateCoupon as validarEnTerminal } from '@/services/tpv/discount.tpv.service'
@@ -40,7 +41,7 @@ const venueId = `cupon-grupo-${randomUUID()}`
 let staffId: string, staffVenueId: string, cafeId: string, grupoId: string
 /** Ana y Clara son del grupo; Beto es de otro; Eva estaba en uno que el dueño eliminó. */
 let ana: string, clara: string, beto: string, eva: string
-/** El de grupo (20 %), uno de toda la cuenta atado a un grupo por la API, el de un grupo eliminado y el de siempre, para todos. */
+/** El de grupo (20 %), uno que era de grupo y el dueño pasó a «Orden Completa», el de un grupo eliminado y el de siempre, para todos. */
 let codigo: string, deCuentaConGrupo: string, deGrupoEliminado: string, paraTodos: string
 
 const grupo = (name: string) => prisma.customerGroup.create({ data: { venueId, name } }).then(g => g.id)
@@ -104,18 +105,27 @@ const app = express()
 app.use(express.json())
 app.post('/venues/:venueId/coupons/validate', validarEnPos)
 
-const mesa = async (customerId: string | null) =>
+const mesa = async (customerId: string | null, cafes = 1) =>
   (
     await prisma.order.create({
       data: {
         venueId,
         customerId,
         orderNumber: randomUUID(),
-        subtotal: 100,
+        subtotal: 100 * cafes,
         taxAmount: 0,
-        total: 100,
-        remainingBalance: 100,
-        items: { create: { productId: cafeId, productName: 'Café', quantity: 1, unitPrice: 100, total: 100, taxAmount: 0 } },
+        total: 100 * cafes,
+        remainingBalance: 100 * cafes,
+        items: {
+          create: Array.from({ length: cafes }, () => ({
+            productId: cafeId,
+            productName: 'Café',
+            quantity: 1,
+            unitPrice: 100,
+            total: 100,
+            taxAmount: 0,
+          })),
+        },
       },
     })
   ).id
@@ -214,9 +224,9 @@ describe.each(PUERTAS)('🔴 D22 · %s', (_puerta, poner) => {
   it('con el grupo eliminado ya no entra para nadie', async () => {
     expect(await poner(deGrupoEliminado, eva)).toBe(NO_ES_DEL_GRUPO)
   })
-  it('uno de toda la cuenta atado a un grupo (creado por la API) sigue la misma regla', async () => {
-    expect(await poner(deCuentaConGrupo, ana)).toBeNull()
-    expect(await poner(deCuentaConGrupo, beto)).toBe(NO_ES_DEL_GRUPO)
+  it('uno que el dueño pasó de «Grupo de Clientes» a «Orden Completa» vale para todos, aunque conserve el grupo guardado (r1 #1)', async () => {
+    expect(await poner(deCuentaConGrupo, null)).toBeNull()
+    expect(await poner(deCuentaConGrupo, beto)).toBeNull()
   })
   it('control: el cupón para todos entra con y sin cliente', async () => {
     expect(await poner(paraTodos, null)).toBeNull()
@@ -260,11 +270,29 @@ describe('🔴 D22 · en una mesa, el cupón del grupo sigue a su gente', () => 
     expect(await totalDe(orderId)).toBe(100)
   })
 
-  it('control: el cupón para todos se queda al cambiar de cliente', async () => {
-    const orderId = await mesa(ana)
-    await applyCouponCode(venueId, orderId, paraTodos, staffVenueId)
-    await updateOrderDetails(venueId, orderId, { customerId: beto })
-    expect(await totalDe(orderId)).toBe(80)
+  it('en la cuenta separada, que nace sin cliente, también se va al ponerle a alguien de fuera; con alguien del grupo se queda (r1 #2)', async () => {
+    for (const [quien, cupones, total] of [
+      [beto, 0, 100],
+      [clara, 1, 80],
+    ] as const) {
+      const orderId = await mesa(ana, 2)
+      await applyCouponCode(venueId, orderId, codigo, staffVenueId)
+      const [item] = await prisma.orderItem.findMany({ where: { orderId }, select: { id: true }, take: 2 })
+      const { created } = await splitOrderItems(venueId, orderId, [item.id], staffId)
+      expect(await cuponesDe(created.id)).toBe(1)
+      await updateOrderDetails(venueId, created.id, { customerId: quien })
+      expect(await cuponesDe(created.id)).toBe(cupones)
+      expect(await totalDe(created.id)).toBe(total)
+    }
+  })
+
+  it('control: el cupón para todos, y el que pasó a «Orden Completa», se quedan al cambiar de cliente', async () => {
+    for (const code of [paraTodos, deCuentaConGrupo]) {
+      const orderId = await mesa(ana)
+      await applyCouponCode(venueId, orderId, code, staffVenueId)
+      await updateOrderDetails(venueId, orderId, { customerId: beto })
+      expect(await totalDe(orderId)).toBe(80)
+    }
   })
 
   it('con un abono ya recibido no se cambia al cliente: el total de la cuenta no se mueve', async () => {

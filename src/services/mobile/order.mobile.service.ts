@@ -5716,7 +5716,7 @@ async function descuentosDeOtraClientaPorQuitar(
   clienteAnterior: string | null,
   clienteNuevo: string | null,
 ): Promise<Array<{ id: string; discountId: string | null; name: string }>> {
-  if (!clienteAnterior || clienteAnterior === clienteNuevo) return []
+  if (clienteAnterior === clienteNuevo) return []
   const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true, paymentStatus: true } })
   if (!order || ['COMPLETED', 'CANCELLED', 'DELETED'].includes(order.status) || ['PAID', 'REFUNDED'].includes(order.paymentStatus))
     return []
@@ -5725,22 +5725,24 @@ async function descuentosDeOtraClientaPorQuitar(
   // código que no está asignada a nadie (la de grupo de la tienda) no es de la clienta y se queda (Codex r5 #1). Lo que queda fuera
   // (asignación borrada con la cuenta abierta, promoción de grupo también asignada a la que sale) está en huecos extremadamente raros.
   const grupoNuevo = await grupoDelCliente(tx, venueId, clienteNuevo)
+  const deLaQueSale = (customerId: string): Prisma.OrderDiscountWhereInput[] => [
+    {
+      couponCodeId: null,
+      loyaltyTransactionId: null,
+      isManual: false,
+      discount: { AND: [descuentoDeOtraClientaWhere(venueId, clienteNuevo), { customerDiscounts: { some: { customerId } } }] },
+    },
+    { loyaltyTransaction: { is: { customerId } } },
+  ]
   const [directas, sellos] = await Promise.all([
     tx.orderDiscount.findMany({
       where: {
         orderId,
         OR: [
-          {
-            couponCodeId: null,
-            loyaltyTransactionId: null,
-            isManual: false,
-            discount: {
-              AND: [descuentoDeOtraClientaWhere(venueId, clienteNuevo), { customerDiscounts: { some: { customerId: clienteAnterior } } }],
-            },
-          },
-          { loyaltyTransaction: { is: { customerId: clienteAnterior } } },
-          // hz:2d85d6fc:D22: y el código de un grupo que no es el de quien llega (con `null`, el de cualquiera).
-          { couponCodeId: { not: null }, discount: { customerGroupId: { not: grupoNuevo } } },
+          ...(clienteAnterior === null ? [] : deLaQueSale(clienteAnterior)),
+          // hz:2d85d6fc:D22: y el código de un grupo que no es el de quien llega (con `null`, el de cualquiera). También si no había cliente:
+          // una cuenta separada nace sin él y con su parte del cupón.
+          { couponCodeId: { not: null }, discount: { scope: 'CUSTOMER_GROUP', customerGroupId: { not: grupoNuevo } } },
         ],
       },
       select: { id: true },

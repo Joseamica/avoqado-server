@@ -830,9 +830,9 @@ export async function validateCouponCode(
   }
 
   // hz:2d85d6fc:D22: el código de un grupo de clientes sólo le vale a su gente, también al cobrar lo ya puesto: al cliente lo pudieron
-  // cambiar después de teclearlo.
+  // cambiar después de teclearlo. Manda el alcance: uno que el dueño pasó a «Orden Completa» conserva su grupo guardado, y es para todos.
   const { scope, customerGroupId } = coupon.discount
-  if (customerGroupId || scope === 'CUSTOMER_GROUP') {
+  if (scope === 'CUSTOMER_GROUP') {
     const suGrupo = await grupoDelCliente(db, venueId, customerId)
     if (!suGrupo || suGrupo !== customerGroupId) {
       return {
