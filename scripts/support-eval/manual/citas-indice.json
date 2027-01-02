@@ -864,7 +864,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/local/PayloadCache.kt": [
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt": [
@@ -3918,7 +3918,7 @@
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
@@ -4134,7 +4134,7 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
@@ -6038,7 +6038,7 @@
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "android/reservas/crear-cita",
@@ -6050,7 +6050,7 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "windows/reservas/crear-cita",
@@ -6386,7 +6386,7 @@
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -6434,7 +6434,7 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -6560,7 +6560,7 @@
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -6656,7 +6656,7 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -6798,21 +6798,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/MenuDelAparato.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/ModifierGroupSection.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt": [
@@ -6826,7 +6826,7 @@
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -6846,7 +6846,7 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -6870,11 +6870,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/TextosMenuDelAparato.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/WeightCapturePanel.kt": [
@@ -6884,7 +6884,7 @@
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "windows/inventario/conectar-una-bascula",
@@ -6892,7 +6892,7 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/variantes/HojaDeVariantes.kt": [
@@ -6902,7 +6902,7 @@
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -6910,27 +6910,27 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/variantes/TextosVariantes.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/variantes/TileDeFamilia.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionSheet.kt": [
@@ -6968,11 +6968,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/search/SearchOverlayView.kt": [
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/upsell/UpsellCashierStrip.kt": [
@@ -10856,7 +10856,7 @@
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "android/pedidos-de-apps/aceptar-un-pedido-de-uber-o-rappi",
@@ -11136,7 +11136,7 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "windows/pedidos-de-apps/aceptar-un-pedido-de-uber-o-rappi",
@@ -13156,7 +13156,7 @@
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/customerdisplay/CustomerDisplayManager.kt": [
@@ -13372,7 +13372,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/pos/presentation/scanner/BarcodeScannerView.kt": [
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -13398,7 +13398,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/scale/UsbSerialScaleManager.kt": [
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
-        "sourceRef": "681013d98ffb699e53cb476ff384fbdfad8114b6"
+        "sourceRef": "0f709a764fa83ba30921b3656b5b021e7bd3bdd8"
       }
     ],
     "avoqado-android:desktop/pos/windows/LEEME-RED-LOCAL.txt": [
