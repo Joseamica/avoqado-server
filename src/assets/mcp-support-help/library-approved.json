@@ -1741,7 +1741,7 @@
       "requiredPermissions": []
     },
     "dashboard/reportes/dia-de-negocio": {
-      "sha256": "d12dea6f967c098da6f8b04b22d9a319d482680562da2582de136e89f0d7d49c",
+      "sha256": "1130d9818326159366c583923c13fab45c4ef15620b48bf92a5d9e970dc28721",
       "requiredPermissions": [
         "home:read",
         "reports:read"

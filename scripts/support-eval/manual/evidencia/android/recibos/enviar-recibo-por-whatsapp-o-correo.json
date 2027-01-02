@@ -87,7 +87,7 @@
     {
       "permiso": "payments:read",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3791
+      "linea": 3877
     }
   ],
   "plan": [],
@@ -101,7 +101,7 @@
     {
       "ruta": "POST /api/v1/mobile/venues/:venueId/receipts/send-whatsapp",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3791
+      "linea": 3889
     }
   ],
   "aparato": {

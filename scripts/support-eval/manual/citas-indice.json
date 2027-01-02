@@ -16388,7 +16388,7 @@
     "avoqado-web-dashboard:avoqado-server/src/jobs/nightly-sales-summary.job.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/jobs/online-order-acceptance-expiry.job.ts": [
@@ -16458,13 +16458,13 @@
     "avoqado-web-dashboard:avoqado-server/src/mcp/tools/payments.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/mcp/tools/sales.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/middlewares/checkFeatureAccess.middleware.ts": [
@@ -16956,7 +16956,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
@@ -17556,7 +17556,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryCanales.ts": [
@@ -18656,13 +18656,13 @@
     "avoqado-web-dashboard:avoqado-server/src/utils/diaDeNegocio.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/utils/diaDeNegocioSql.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/utils/zodEnEspanol.ts": [
@@ -18824,7 +18824,7 @@
     "avoqado-web-dashboard:src/components/LeyendaDelCorte.tsx": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:src/components/ManualPaymentDialog/ExternalSourceCombobox.tsx": [
@@ -19110,7 +19110,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
@@ -19294,7 +19294,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:src/components/filters/FilterPillBar.tsx": [
@@ -19469,6 +19469,10 @@
     ],
     "avoqado-web-dashboard:src/hooks/use-rango-de-reporte.ts": [
       {
+        "pagina": "dashboard/reportes/dia-de-negocio",
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
+      },
+      {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
         "sourceRef": "96774286b4980dc67afd95cc987c081fd354d397"
       }
@@ -19480,7 +19484,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -19504,7 +19508,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -19610,7 +19614,7 @@
     "avoqado-web-dashboard:src/locales/es/cashCloseout.json": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/cfdi.json": [
@@ -19748,7 +19752,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
@@ -19826,7 +19830,7 @@
     "avoqado-web-dashboard:src/locales/es/delivery.json": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/financialConnections.json": [
@@ -20088,7 +20092,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/organization.json": [
@@ -20128,7 +20132,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-vendedor",
@@ -20222,7 +20226,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
@@ -20694,7 +20698,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
@@ -21280,7 +21284,7 @@
     "avoqado-web-dashboard:src/pages/Delivery/components/DeliveryLivePanel.tsx": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:src/pages/GiftCards/components/GiftCardDelivery.tsx": [
@@ -21322,7 +21326,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -21930,7 +21934,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:src/pages/Order/components/PackCaseBanner.tsx": [
@@ -22032,7 +22036,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-vendedor",
@@ -22150,13 +22154,13 @@
     "avoqado-web-dashboard:src/pages/Reports/PaymentMethods.tsx": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reports/Refunds.tsx": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
@@ -22172,7 +22176,7 @@
     "avoqado-web-dashboard:src/pages/Reports/SalesByItem.tsx": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reports/SalesSummary.tsx": [
@@ -22186,7 +22190,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
@@ -23264,7 +23268,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -23440,7 +23444,7 @@
     "avoqado-web-dashboard:src/services/reports/salesSummary.service.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       }
     ],
     "avoqado-web-dashboard:src/services/reservation.service.ts": [
@@ -23476,7 +23480,7 @@
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "f2a774e995f4e9e944e0132527e498122f1e5d76"
       },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
