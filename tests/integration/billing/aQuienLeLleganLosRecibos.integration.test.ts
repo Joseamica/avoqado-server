@@ -117,6 +117,15 @@ describe('a quién le llegan los recibos del plan de «centro»', () => {
     expect(await correoDe(n.orgId, n.centro)).toBe(socia)
   })
 
+  it('🔴 ni a quien bajaron aquí, aunque siga de Propietaria en otro negocio', async () => {
+    const [n, otro] = [await negocio(), await negocio()]
+    const correo = await persona(n.orgId, { registro: { role: 'OWNER' }, ficha: { venueId: n.centro, role: 'MANAGER' } })
+    await prisma.staffVenue.create({
+      data: { venueId: otro.centro, role: 'OWNER', staffId: (await prisma.staff.findUniqueOrThrow({ where: { email: correo } })).id },
+    })
+    expect(await correoDe(n.orgId, n.centro)).toBe(n.email)
+  })
+
   it('🔴 ni a una cuenta que sólo entra con PIN: su correo es inventado y no le llega a nadie', async () => {
     const n = await negocio()
     await persona(n.orgId, { registro: { role: 'OWNER' }, ficha: { venueId: n.centro }, correo: `tpv-${unico('pin')}@internal.avoqado.io` })
