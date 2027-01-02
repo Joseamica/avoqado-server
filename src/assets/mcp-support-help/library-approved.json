@@ -236,7 +236,7 @@
       ]
     },
     "android/cobro/pagar-despues": {
-      "sha256": "abd35e0a4503c70f0035bfc11e9859ea1daf4948bc53bfbe3b12a4aedd0f11a8",
+      "sha256": "0ad405a39a6b4ce8e1ca20647fab0140cae4a017c3ffb210a85b1151e5cb3553",
       "requiredPermissions": [
         "orders:create",
         "orders:read",
@@ -558,7 +558,7 @@
       "gateKind": "FEATURE"
     },
     "android/ordenes/agregar-productos-a-la-venta": {
-      "sha256": "39d34ad4f3c36259e8c058cde35935a5f4ceb96967bfd78a6f47dd1bda1ee780",
+      "sha256": "60f034ccdac27ea02b47c6c8adb4e96a2a5787abacf98a25135340cffa7ce274",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -668,7 +668,7 @@
       ]
     },
     "android/reservas/anticipo-sin-usar": {
-      "sha256": "35882389cee269761d44c46bb0b722ba14a5b2fb8073a76c7059c8ab6d22dbdc",
+      "sha256": "3f0663411ff12b54da56b5ac4959fbd2c70ae1305794daec97928c2f80a4f59b",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -723,7 +723,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/pedir-anticipo-de-una-cita": {
-      "sha256": "ec834bc983850c7e3613f9d23ac2fcd4443bc972690609ef6b98d26c39e9f468",
+      "sha256": "526fa6795ef82666a5be9b8942937ba712c3b2e6e3c7bd51fea875fb4d283653",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -732,7 +732,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/recibir-anticipo-en-la-caja": {
-      "sha256": "361e7997f69409d4cb9b97043d414e889005d03d88e7e8412ccf32bd053a4488",
+      "sha256": "5c22e1713babbf8abea26d15fe159e1baa79d01ef8fa8069b559024a8aaabf5a",
       "requiredPermissions": [
         "reservations:read",
         "payments:create"
@@ -2336,7 +2336,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "ce9316fce9d25c7b9887b85634b0e9ef89ef316d95a82fa9c1d8354629d46deb",
+      "sha256": "f7ad8ec7024d04ca1b788f3164ca92f6a0184472be8ae3e25467df922f36a3b3",
       "requiredPermissions": [
         "discounts:apply"
       ],
@@ -3037,7 +3037,7 @@
       "gateKind": "FEATURE"
     },
     "windows/ordenes/agregar-productos-a-la-venta": {
-      "sha256": "44ba27a52fec2c1412c2737b7e534b622b56c594ab2290f2bceadee13ccf0234",
+      "sha256": "53e58bd3376a7143d71233ab510b9e0541249212cc1a661f0652f6217819a0d9",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -3157,7 +3157,7 @@
       ]
     },
     "windows/reservas/anticipo-sin-usar": {
-      "sha256": "2841ded01714a77094a22ae95af5089fec9fe831c3cc1613eb4931e84d5df2ff",
+      "sha256": "cadca21441e915749704b507e06fe478296a3f88f5f853823c8d71117e8817bd",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -3210,7 +3210,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/pedir-anticipo-de-una-cita": {
-      "sha256": "2f9b62459dca83460f87b23ab05991c7db362f8552976ad8f2d154cc1026c4c6",
+      "sha256": "3a11b095e12820db6084ff20057f3dd87772865f20553e939be62644e391a6ac",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -3219,7 +3219,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/recibir-anticipo-en-la-caja": {
-      "sha256": "3d0796ffc4a8de84e900ccb516cec6bd76f6a72bd3bc693cb9c648878ae95d24",
+      "sha256": "be3b2a5bf38127b205ff60b49ff6849de29013f498c857348be3e75d97892da2",
       "requiredPermissions": [
         "reservations:read",
         "payments:create"

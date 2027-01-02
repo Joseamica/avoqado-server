@@ -1,7 +1,7 @@
 {
   "pagina": "windows/reservas/anticipo-sin-usar",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835",
+  "sourceRef": "6b99798b8a57f743f4973967d332362362dbb6cd",
   "version": "sin publicar; sale en 2.25.88-escritorio o después",
   "pasos": [
     {
@@ -37,13 +37,13 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 252,
+      "linea": 260,
       "cita": "Text(if (consultando || cobrando != null) TextosDeTarjetas.CONSULTANDO else TextosDeTarjetas.cobrar(cuenta.amountDueCents))"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 239,
+      "linea": 247,
       "cita": "cuenta.isTableOrder -> Text(\"Está en una mesa: cóbrala ${dondeSeCobra(true, viewModel.conMesas)}.\", style = MaterialTheme.typography.bodySmall)"
     },
     {
@@ -92,29 +92,29 @@
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 217
+      "linea": 243
     },
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 247
+      "linea": 273
     },
     {
       "permiso": "reservations:cancel",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 211
+      "linea": 237
     }
   ],
   "plan": [
     {
       "featureCode": "RESERVATIONS",
-      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt",
-      "linea": 37
+      "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt",
+      "linea": 762
     },
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4895
+      "linea": 4985
     }
   ],
   "sinInternet": [
@@ -126,17 +126,17 @@
     {
       "afirmacion": "… y «Sin conexión: para contestar qué pasó con el anticipo necesitas internet. Inténtalo cuando regrese.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 619
+      "linea": 630
     },
     {
       "afirmacion": "Al volver el internet la ficha se repasa sola, y cada 30 s mientras falte algo del anticipo",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt",
-      "linea": 234
+      "linea": 239
     },
     {
       "afirmacion": "La conexión falla justo al contestar: «Sin conexión: no sabemos si se guardó. Revisa la reserva.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 590
+      "linea": 600
     }
   ],
   "rutas": [
@@ -148,7 +148,7 @@
     {
       "ruta": "Problema (hz:0e9fdf20:D4): la pregunta sale por el anticipo que pidió el personal o por el depósito pagado al reservar, desde el día de la cita (lo decide el SERVIDOR)",
       "archivo": "avoqado-server/src/services/reservation/preguntaDelAnticipo.ts",
-      "linea": 64
+      "linea": 82
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): «Todavía no le cobramos»",
@@ -213,17 +213,17 @@
     {
       "ruta": "Problema (hz:0e9fdf20:D1): «Su llegada quedó marcada, pero no se abrió su cuenta…»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt",
-      "linea": 647
+      "linea": 681
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): «Ya contestaron…» cuando otra persona contestó antes",
       "archivo": "avoqado-server/src/services/reservation/preguntaDelAnticipo.ts",
-      "linea": 117
+      "linea": 131
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): al deshacer la llegada, la respuesta se borra",
       "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
-      "linea": 921
+      "linea": 957
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): sección «Anticipo» con su «Estado»",
@@ -233,12 +233,12 @@
     {
       "ruta": "Problema (hz:0e9fdf20:D1): «Ya se descontó en la caja», «Devolución en proceso», «Devuelto»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 412
+      "linea": 480
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): texto exacto «El banco rechazó la devolución. Avoqado ya lo está revisando…»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 409
+      "linea": 477
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): si marcó «No vino» y sí llegó, «Sí llegó»",
@@ -248,7 +248,7 @@
     {
       "ruta": "Problema (hz:0e9fdf20:D1): «Sí llegó» sale en una cita con «No se presentó» y permiso de editar",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt",
-      "linea": 115
+      "linea": 116
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D4): «Retenido» cuando en el panel contestaron que el negocio se lo queda",
@@ -258,7 +258,7 @@
     {
       "ruta": "Problema (hz:0e9fdf20:D4): tras «No vino», su dinero queda sin decidir hasta que alguien conteste en el panel",
       "archivo": "avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts",
-      "linea": 266
+      "linea": 267
     },
     {
       "ruta": "Paso 5 (hz:0e9fdf20:D4): «¿Qué hacemos con sus $…?», «Se le devuelven»",
@@ -313,12 +313,12 @@
     {
       "ruta": "*Le cobramos todo* de lo que dejó en la caja: permiso para reembolsar",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 236
+      "linea": 262
     },
     {
       "ruta": "«Devolución registrada en la caja»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 413
+      "linea": 481
     },
     {
       "ruta": "Paso 5: lo que pagó en línea se decide al tocar *No vino*, lo pidiera quien lo pidiera",

@@ -1,7 +1,7 @@
 {
   "pagina": "android/reservas/recibir-anticipo-en-la-caja",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "2526d01edb9fa6939f6c91cbed80a907f3d6a835",
+  "sourceRef": "6b99798b8a57f743f4973967d332362362dbb6cd",
   "version": "sin publicar; sale en 2.25.88 o después",
   "pasos": [
     {
@@ -43,7 +43,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 414,
+      "linea": 482,
       "cita": "r.depositPaidWith != null && r.dineroSinDecidir -> \"Lo dejó ${comoLoDejo(r.depositPaidWith)}\""
     },
     {
@@ -105,17 +105,17 @@
     {
       "permiso": "reservations:read",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 50
+      "linea": 54
     },
     {
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 229
+      "linea": 255
     },
     {
       "permiso": "payments:refund",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 236
+      "linea": 262
     },
     {
       "permiso": "payments:create",
@@ -126,13 +126,13 @@
   "plan": [
     {
       "featureCode": "RESERVATIONS",
-      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt",
-      "linea": 41
+      "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt",
+      "linea": 762
     },
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4933
+      "linea": 4985
     }
   ],
   "sinInternet": [
@@ -144,17 +144,17 @@
     {
       "afirmacion": "… con «Sin conexión: para … necesitas internet. Inténtalo cuando regrese.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 608
+      "linea": 618
     },
     {
       "afirmacion": "La conexión falla justo al recibir: «No sabemos si se registró. No le cobres otra vez: toca «Revisar».»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 597
+      "linea": 607
     },
     {
       "afirmacion": "… o al devolver: «No entregues nada todavía: toca «Revisar».»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
-      "linea": 598
+      "linea": 608
     },
     {
       "afirmacion": "Lo que falta saber o entregar se guarda en el aparato antes de mandarlo",
@@ -171,17 +171,17 @@
     {
       "ruta": "Antes y problema: de fábrica lo recibe un gerente (la recepcionista no cobra; la cajera no ve citas)",
       "archivo": "avoqado-server/src/lib/permissions.ts",
-      "linea": 62
+      "linea": 80
     },
     {
       "ruta": "Problema «Sólo me sale mandar la liga»: las otras dos salen a quien puede cobrar",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt",
-      "linea": 67
+      "linea": 68
     },
     {
       "ruta": "Problema «No tienes permiso…»: devolver pide reembolsar",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 236
+      "linea": 262
     },
     {
       "ruta": "El ajuste se llama *PIN de gerente*",
@@ -196,7 +196,7 @@
     {
       "ruta": "*Revisar* sólo pregunta cómo quedó",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 242
+      "linea": 268
     },
     {
       "ruta": "«No quedó registrado. Si ya te dio el dinero, recíbelo otra vez.»",
@@ -256,7 +256,7 @@
     {
       "ruta": "Ya devuelto, no se pide otro en esa cita",
       "archivo": "avoqado-server/src/services/reservation/anticipoDelPersonal.service.ts",
-      "linea": 115
+      "linea": 116
     },
     {
       "ruta": "Al cancelar: «Dejó $… en efectivo. Después eliges si se le devuelven.»",

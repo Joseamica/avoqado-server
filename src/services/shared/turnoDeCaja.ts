@@ -11,6 +11,7 @@ import { AUTO_CLOSED_BY_NAME, businessDayStart } from './cashDrawerAutoClose'
 import { lockShiftLifecycleForVenue } from './shiftLifecycleLock'
 import { type Caja, cajaDeLaPeticion, cajaKey, sesionAbiertaWhere } from './cajaDelAparato'
 import { adoptarAntesDeFirmar, adoptarLoDeAntesDeAbrir } from './cashDrawerPosting'
+import { avisarAperturaDeTurno } from './avisoDeAperturaDeTurno'
 import { olvidarCajasAbiertas } from './cajasAbiertasEnMemoria'
 import { subirVersionDeCajas } from './versionDeCajas'
 import { DEL_CORTE, eventosDelCorte } from './eventosDelCorte'
@@ -733,6 +734,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
     posCommandId?: string
     anomaliasSanadas?: string[]
     turnosAbiertosSanados?: string[]
+    turnoRelevado?: { shiftId: string; staffId: string; startTime: Date; endTime: Date }
   }
   const abrirEnTx = async (tx: Prisma.TransactionClient): Promise<ResultadoConOutbox> => {
     // Orden global: advisory del venue → fila Shift → gaveta. Quien cierra o recupera un Shift
@@ -920,7 +922,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
       orderBy: { startTime: 'desc' },
       // `startingCash` se lee porque es EL FONDO cuando este gesto sólo crea la caja: ver
       // `fondoEfectivo` más abajo.
-      select: { id: true, status: true, startTime: true, notes: true, startingCash: true },
+      select: { id: true, staffId: true, status: true, startTime: true, notes: true, startingCash: true },
     })
 
     if (turno && turno.status === ShiftStatus.CLOSING) throw cierreEnProceso()
@@ -1338,6 +1340,9 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
       ...(posCommandId ? { posCommandId } : {}),
       ...(anomaliasSanadas.length > 0 ? { anomaliasSanadas } : {}),
       ...(turnosAbiertosSanados.length > 0 ? { turnosAbiertosSanados } : {}),
+      ...(shiftCerradoId && turno
+        ? { turnoRelevado: { shiftId: turno.id, staffId: turno.staffId, startTime: turno.startTime, endTime: ahora } }
+        : {}),
     } as ResultadoConOutbox
   }
   // hz:de3ca3e4:D1 (salida A, S1): el número de las cajas sube al FINAL de la transacción y en TODA salida: la apertura, el relevo
@@ -1351,12 +1356,19 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
     return resultado.reintento ? resultado : { ...resultado, versionDeLaOperacion: version.toString() }
   })
 
-  const { posCommandId, anomaliasSanadas, turnosAbiertosSanados, ...resultado } = resultadoConOutbox
+  const { posCommandId, anomaliasSanadas, turnosAbiertosSanados, turnoRelevado, ...resultado } = resultadoConOutbox
   // Ya commiteó: la apertura (y el relevo que cerró la de ayer) se ve en el siguiente sondeo de la sucursal.
   olvidarCajasAbiertas(venueId)
 
   // Un reintento no abrió nada: ni outbox del POS ni bitácora — todo eso ya pasó la primera vez.
   if (resultado.reintento) return resultado
+
+  await avisarAperturaDeTurno(venueId, {
+    relevado: turnoRelevado,
+    abierto: resultado.shiftCreado
+      ? { shiftId: resultado.shiftId, staffId: quienAbrio, staffName: resultado.staffName, startTime: momentoDeApertura }
+      : undefined,
+  })
 
   // 🔴 Un ajuste de reloj NUNCA es silencioso. Se avisa sólo si la hora acotada se ESCRIBIÓ en algo
   // (caja o turno nuevos); ligar a lo que ya existía no usó la hora del aparato para nada.

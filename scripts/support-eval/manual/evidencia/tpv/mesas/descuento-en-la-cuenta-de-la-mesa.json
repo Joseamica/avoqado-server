@@ -1,7 +1,7 @@
 {
   "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "82b4f90350a735cc4edbf7f76de26bdc1bd46674",
+  "sourceRef": "735f0d37e3f98e967534d0665dbb79c9ace93e8a",
   "version": "2.25.4 (en su rama, sin publicar)",
   "pasos": [
     {
@@ -31,7 +31,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/DiscountPickerSheet.kt",
-      "linea": 144,
+      "linea": 145,
       "cita": "enabled = discount.razonApagado == null && !isApplying,"
     },
     {
@@ -49,7 +49,7 @@
     {
       "paso": 3,
       "archivo": "avoqado-server/src/controllers/tpv/discount.tpv.controller.ts",
-      "linea": 47,
+      "linea": 49,
       "cita": "(await conPlazo(tienePermisoEnVenue(req, 'orders:comp'), PLAZO_DEL_PERMISO_DE_CORTESIA_MS).catch(error => {"
     },
     {
@@ -97,12 +97,12 @@
     {
       "permiso": "discounts:apply",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 5802
+      "linea": 5841
     },
     {
       "permiso": "discounts:apply",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 6023
+      "linea": 6062
     },
     {
       "permiso": "discounts:apply",
@@ -114,7 +114,7 @@
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 619
+      "linea": 621
     }
   ],
   "sinInternet": [
@@ -168,7 +168,7 @@
     {
       "ruta": "Sin descuentos",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/DiscountPickerSheet.kt",
-      "linea": 137
+      "linea": 138
     },
     {
       "ruta": "Autorización de gerente",
@@ -178,7 +178,7 @@
     {
       "ruta": "Cortesía sin permiso de cortesías (en gris)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/DiscountPickerSheet.kt",
-      "linea": 195
+      "linea": 196
     },
     {
       "ruta": "Acciones rechazadas (pantalla de Mesas)",
@@ -188,12 +188,12 @@
     {
       "ruta": "Descuento que no rebaja nada: no se aplica ni gasta un uso (hz:518a5782:D5)",
       "archivo": "avoqado-server/src/services/dashboard/discountEngine.service.ts",
-      "linea": 1491
+      "linea": 1536
     },
     {
       "ruta": "Fijo o cortesía automáticos de toda la cuenta: a lo más lo que les queda a los demás productos, sin el combo (hz:6bbbf4a8:D2)",
       "archivo": "avoqado-server/src/services/dashboard/discountEngine.service.ts",
-      "linea": 1108
+      "linea": 1142
     },
     {
       "ruta": "El cargo por servicio automático: la app enseña «Quitar» si el SERVIDOR no lo manda como automático",
