@@ -1205,7 +1205,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/facturas/facturar-una-venta": {
-      "sha256": "2458bab227b9f1dc40867cd05d5230d347c2941b276575c7a8cfbe8a282910fd",
+      "sha256": "1097b7e572ccf5099887f1ffb7397d0c3328c60344d9732119f1fd7bb0228bf6",
       "requiredPermissions": [
         "cfdi:view",
         "cfdi:issue",
