@@ -2,6 +2,7 @@ import prisma from '@/utils/prismaClient'
 import { NotFoundError } from '@/errors/AppError'
 import { normalizeTerminalBrand } from '@/lib/providerDeviceCompatibility'
 import { buildVenueInfo, type ReceiptVenueInfo } from '@/services/shared/receiptLayout'
+import { conSuUltimaVersionSql } from '@/services/shared/ultimaVersionDeLaTerminal'
 import { RECEIPT_VENUE_SELECT } from './devicePayload.service'
 
 /**
@@ -108,6 +109,15 @@ export interface ReceiptDevices {
   notSupporting: Array<{ name: string; platform: string; brand: string | null; appVersion: string | null }>
 }
 
+interface AparatoConVersion {
+  name: string
+  type: string
+  brand: string | null
+  version: string | null
+  appVersionCode: number | null
+  appVersion: string | null
+}
+
 /**
  * ¿Cuántos aparatos del venue van a OBEDECER esta receta? (spec § 7.5)
  *
@@ -115,34 +125,25 @@ export interface ReceiptDevices {
  * diseño ya está vivo cuando no lo sabemos es peor que decirle que falta actualizar.
  */
 export async function getReceiptDevices(venueId: string, env: NodeJS.ProcessEnv = process.env): Promise<ReceiptDevices> {
-  const terminales = await prisma.terminal.findMany({
-    where: { venueId, type: { in: [...TIPOS_QUE_INTERPRETAN] }, status: { in: ['ACTIVE', 'INACTIVE'] } },
-    // TerminalHealth es un HISTÓRICO (no hay una fila por aparato): se toma la más reciente,
-    // el mismo patrón que orgTerminals.service.ts:99.
-    select: {
-      name: true,
-      type: true,
-      brand: true,
-      version: true,
-      healthMetrics: { take: 1, orderBy: { createdAt: 'desc' }, select: { appVersionCode: true, appVersion: true } },
-    },
-    take: 200,
-  })
+  const terminales = await prisma.$queryRaw<AparatoConVersion[]>`
+    SELECT t.name, t.type::text AS type, t.brand, t.version, h."appVersionCode", h."appVersion"
+    FROM "Terminal" t ${conSuUltimaVersionSql}
+    WHERE t."venueId" = ${venueId} AND t.type::text = ANY(${[...TIPOS_QUE_INTERPRETAN]}::text[]) AND t.status::text IN ('ACTIVE', 'INACTIVE')
+    ORDER BY t.id LIMIT 200`
 
   const devices: ReceiptDevices = { supporting: 0, notSupporting: [] }
   for (const t of terminales) {
-    const salud = t.healthMetrics[0]
     const esTablet = t.type === 'POS_ANDROID' || t.type === 'POS_IOS'
     const soporta = esTablet
       ? posSoportaDiseno(t.type as 'POS_ANDROID' | 'POS_IOS', t.version, env)
-      : typeof salud?.appVersionCode === 'number' && salud.appVersionCode >= minimoDeVersion(t.type, t.brand, env)
+      : t.appVersionCode !== null && t.appVersionCode >= minimoDeVersion(t.type, t.brand, env)
     if (soporta) devices.supporting += 1
     else
       devices.notSupporting.push({
         name: t.name,
         platform: t.type,
         brand: normalizeTerminalBrand(t.brand) ?? null,
-        appVersion: (esTablet ? t.version : salud?.appVersion) ?? null,
+        appVersion: esTablet ? t.version : t.appVersion,
       })
   }
   return devices

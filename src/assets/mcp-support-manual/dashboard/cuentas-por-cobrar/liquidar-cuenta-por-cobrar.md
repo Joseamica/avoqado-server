@@ -9,12 +9,13 @@ requiredPermissions:
   - orders:update
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 17c489b4e9103f1b2b0e61dc96b4d18dd658ca07
+sourceRef: 4f763ccd941dfa3f954e033bca454dfec51655a9
 browserTested: 2026-11-12
 keywords:
   - cuentas por cobrar
   - fiado
   - liquidar orden
+  - liquidar cuenta
   - pagar después
   - cancelar cuenta
   - saldo pendiente
@@ -22,18 +23,18 @@ keywords:
 
 ## Antes de empezar
 
-*Liquidar Orden* registra el saldo pendiente como un pago en efectivo, aunque te hayan pagado de otra forma: anota cómo te pagaron en *Notas (opcional)*. Liquidar pide permiso para editar órdenes.
+*Liquidar cuenta* registra el saldo pendiente como un pago en efectivo, aunque te hayan pagado de otra forma: anota cómo te pagaron en *Notas (opcional)*. Liquidar pide permiso para editar órdenes.
 
 ## Pasos
 
 1. En *Reportes* › *Cuentas por cobrar*, busca la cuenta y toca el botón ⋯ de su renglón.
-2. Toca *Liquidar Orden*, revisa el *Saldo pendiente* y, si quieres, escribe en *Notas (opcional)* cómo te pagaron.
-3. Toca *Liquidar Orden*. Si sale «Orden Liquidada», ya quedó pagada.
-4. Para una cuenta que nunca se va a cobrar, toca *Cancelar orden* en ese mismo menú, escribe el *Motivo* y toca *Cancelar orden*.
+2. Toca *Liquidar cuenta*, revisa el *Saldo pendiente* y, si quieres, escribe en *Notas (opcional)* cómo te pagaron.
+3. Toca *Liquidar cuenta*. Si sale «Cuenta liquidada», ya quedó pagada.
+4. Para una cuenta que nunca se va a cobrar, toca *Cancelar cuenta* en ese mismo menú, escribe el *Motivo* y toca *Cancelar cuenta*.
 
 ## Problemas frecuentes
 
-- *Cancelar orden* sólo sale si tienes permiso para cancelar cuentas sin cobrar, la cuenta no tiene ningún pago y no es de una mesa. Cancelarla no se puede deshacer.
-- El *Cancelar orden* del cuadro se prende con un motivo de al menos 3 letras.
+- *Cancelar cuenta* sólo sale si tienes permiso para cancelar cuentas sin cobrar, la cuenta no tiene ningún pago y no es de una mesa. Cancelarla no se puede deshacer.
+- El *Cancelar cuenta* del cuadro se prende con un motivo de al menos 3 letras.
 - Si sale «Ya estaba cancelada», la cuenta ya no está por cobrar.
 - Si sale «Error» o «No se canceló», debajo dice por qué.
