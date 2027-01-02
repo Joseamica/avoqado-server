@@ -7169,8 +7169,8 @@
       "tipo": "pantalla",
       "nombre": "Bitácora",
       "origen": "src/pages/Venue/VenueActivityLog.tsx:105",
-      "quienLaVe": "Permiso activity:read (src/routes/venueRoutes.tsx:923); por omisión sólo OWNER. Plan: <FeatureGate feature=\"VENUE_AUDIT_LOG\" requiredTier=\"PRO\"> (src/pages/Venue/VenueActivityLog.tsx:202). Sólo lectura.",
-      "paginas": []
+      "quienLaVe": "Permiso activity:read (src/routes/venueRoutes.tsx:923); por omisión sólo OWNER. Plan: <FeatureGate feature=\"VENUE_AUDIT_LOG\" requiredTier=\"PRO\"> (src/pages/Venue/VenueActivityLog.tsx:202). «Exportar» baja a Excel lo filtrado. Sólo lectura.",
+      "paginas": ["dashboard/configuracion/bitacora-quien-hizo-que"]
     },
     {
       "id": "ruta:venue/settings/area-tickets",
