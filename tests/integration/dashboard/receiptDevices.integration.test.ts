@@ -76,7 +76,7 @@ it('🔴 cuenta con la versión del ÚLTIMO latido de cada terminal, y sólo los
   expect(porNombre).toEqual([
     { name: 'Bajó', platform: 'TPV_ANDROID', brand: 'PAX', appVersion: 'v100' },
     { name: 'Sin latidos', platform: 'TPV_ANDROID', brand: 'PAX', appVersion: null },
-    { name: 'Tablet', platform: 'POS_ANDROID', brand: 'SUNMI', appVersion: '2.10.0' },
+    { name: 'Tablet', platform: 'POS_ANDROID', brand: 'Sunmi', appVersion: '2.10.0' },
   ])
 })
 
