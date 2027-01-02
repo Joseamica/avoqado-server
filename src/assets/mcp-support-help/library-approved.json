@@ -11,7 +11,7 @@
       "requiredPermissions": []
     },
     "android/ayuda/avisos-y-notificaciones": {
-      "sha256": "f4e4868caa124f56619a0d3d0f8d2da1ab1710f5e1620f59ca3a6db961b66ddc",
+      "sha256": "6ec433e5fbd9238b260ead4955f30385b6568455ebad0dd6941023bf23f5ff2e",
       "requiredPermissions": []
     },
     "android/ayuda/cambiar-modo-del-aparato": {
@@ -2474,7 +2474,7 @@
       "requiredPermissions": []
     },
     "windows/ayuda/avisos-y-notificaciones": {
-      "sha256": "c71d83a5f9a0c064f8613b4893c3f34b4555bd4b8f06174ade1ebb1d8f55eecb",
+      "sha256": "4db0c3c0f45f6a5c168658011aeae866b2f99787c09dc8028fde1242d9cb2db0",
       "requiredPermissions": []
     },
     "windows/ayuda/cambiar-modo-del-aparato": {

@@ -7,7 +7,7 @@ task: avisos-y-notificaciones
 requiredPermissions: []
 versionMin: 2.25.88
 sourceRepo: avoqado-android
-sourceRef: 130d6976233f2a7862f348fb289f2165c471fe7f
+sourceRef: fc958a5eac5bece2920d658a01365366fe1f7a59
 deviceTested: 2026-12-26
 keywords:
   - avisos
@@ -30,7 +30,7 @@ keywords:
 2. Si reservan, cambian o cancelan una mesa en línea, suena y sale arriba una franja, por ejemplo _Nueva reserva de mesa_, con las personas
    y la hora.
 3. Toca _Ver_ para abrir esa reserva, o _Entendido_ para quitar la franja. Con _Entendido_ el aviso sigue sin leer.
-4. Para ver todos, abre _Alertas_ y toca uno: queda leído y el número baja. _Marcar todo como leido_ los marca todos.
+4. Para ver todos, abre _Alertas_ y toca uno: queda leído y el número baja. _Marcar todo como leído_ los marca todos.
 
 ## Problemas frecuentes
 
