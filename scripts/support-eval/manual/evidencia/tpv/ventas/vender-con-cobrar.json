@@ -1,13 +1,13 @@
 {
   "pagina": "tpv/ventas/vender-con-cobrar",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "cbac5959465fd53fb3300ed2be7b019f6a80e8b0",
+  "sourceRef": "89c05dfbb493983286f308ef9b60c99b750e38c8",
   "version": "2.25.4 (en su rama, sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 925,
+      "linea": 936,
       "cita": "label = \"Cobrar\","
     },
     {
@@ -73,25 +73,25 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
-      "linea": 633,
+      "linea": 634,
       "cita": "StepperButton(icon = Icons.Filled.Remove, contentDescription = \"Quitar uno\", onClick = onDecrement)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
-      "linea": 644,
+      "linea": 645,
       "cita": "StepperButton(icon = Icons.Filled.Add, contentDescription = \"Agregar uno\", onClick = onIncrement)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
-      "linea": 660,
+      "linea": 661,
       "cita": "contentDescription = \"Quitar\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
-      "linea": 323,
+      "linea": 325,
       "cita": "\"Cobrar ${cartState.totalDisplay}\""
     },
     {
@@ -105,7 +105,7 @@
     {
       "permiso": "payments:create",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/api/PaymentApiService.kt",
-      "linea": 108
+      "linea": 110
     },
     {
       "permiso": "payments:create",
@@ -119,42 +119,42 @@
     {
       "ruta": "Antes: la tarjeta Cobrar la apaga la configuración de la terminal (showCheckout)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 915
+      "linea": 926
     },
     {
       "ruta": "Si aparece «Abre la caja primero» en Cobrar: no hay caja abierta",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 696
+      "linea": 706
     },
     {
       "ruta": "Si aparece «Registra tu entrada» en Cobrar: falta registrar la entrada",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 918
+      "linea": 929
     },
     {
       "ruta": "Si aparece «Abre la caja primero»: la caja se abre en «Turnos de caja»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 979
+      "linea": 990
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): el aviso del anticipo junto al teclado",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 192
+      "linea": 205
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): el mismo aviso, con la hora de su cita, en la hoja del carrito",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 193
+      "linea": 206
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): qué hacer si también cobran en tablet o en Windows, y si sólo cobran con la terminal",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/DescuentoDelClienteUi.kt",
-      "linea": 79
+      "linea": 80
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): se pinta en el detalle del carrito",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
-      "linea": 267
+      "linea": 269
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D1): lo que pregunta la terminal al elegir al cliente",
@@ -169,12 +169,12 @@
     {
       "ruta": "Problema (hz:0e9fdf20:D1): «La cita de … de hoy ya se cobró.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 225
+      "linea": 247
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D11): «No cobres aquí la cita de …», su cuenta ya está abierta",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 217
+      "linea": 239
     },
     {
       "ruta": "Problema (hz:0e9fdf20:D4): el aviso también sale por lo que el cliente pagó al reservar; estas versiones le dicen «anticipo»",
@@ -189,7 +189,7 @@
     {
       "ruta": "Problema (hz:2790c379:D3): la cuenta queda con el precio de hoy y pide tocar otra vez",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 1946
+      "linea": 2012
     },
     {
       "ruta": "Problema (hz:2790c379:D3): el SERVIDOR respeta el precio que subió y rechaza el que bajó",
@@ -199,12 +199,12 @@
     {
       "ruta": "Problema (hz:2eb4740a:D13): se pone solo al agregar el producto en Cobrar, y se decide una sola vez",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 635
+      "linea": 664
     },
     {
       "ruta": "Problema (hz:2eb4740a:D13): «Quitar» lo quita, en el carrito, bajo el producto",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
-      "linea": 437
+      "linea": 439
     },
     {
       "ruta": "Problema (hz:2eb4740a:D13): el botón dice «Quitar» o «Volver a poner»",
@@ -214,12 +214,12 @@
     {
       "ruta": "Problema (hz:2eb4740a:D13): quitarlo no pide permiso, motivo ni PIN",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
-      "linea": 642
+      "linea": 673
     },
     {
       "ruta": "Problema (hz:2eb4740a:D13): sólo en su día y su hora",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/domain/automaticos/PonAutomaticos.kt",
-      "linea": 25
+      "linea": 77
     },
     {
       "ruta": "Problema (hz:2eb4740a:D13): ⟳ junto a «Buscar» baja otra vez los productos y sus descuentos",
@@ -236,7 +236,7 @@
     "estado": "NO PROBADO EN APARATO",
     "fotos": [],
     "filasCreadas": [],
-    "nota": "hz:0e9fdf20:D1 (2026-12-25): sólo el aviso del anticipo se probó en una PAX A910S, con su texto de hoy: el del teclado, la hoja con las dos salidas (tablet o Windows, y sólo terminal), dos anticipos y cobrando con el aviso puesto. Sin internet, con red lenta y con el SERVIDOR mudo se probó con el texto anterior; la consulta no cambió después. El resto de la página sigue sin probarse en un aparato. Reporte y fotos en docs/audit/2026-12-24-anticipo-al-agendar/full-testing/ del workspace (tpv.md y evidencia/pax/). hz:2790c379:D3 (2026-12-29): precio que sube y que baja con el producto en la cuenta, también en un extra, probado en una PAX con red lenta, respuesta perdida y servidor colgado. Reporte y fotos en docs/audit/2026-12-29-lo-que-habia-al-vender/full-testing/ del workspace. hz:2eb4740a:D13 (2026-12-29): lo del descuento que se pone solo se leyó en el código de sourceRef; para esta guía no se probó en un aparato."
+    "nota": "hz:0e9fdf20:D1 (2026-12-25): sólo el aviso del anticipo se probó en una PAX A910S, con su texto de hoy: el del teclado, la hoja con las dos salidas (tablet o Windows, y sólo terminal), dos anticipos y cobrando con el aviso puesto. Sin internet, con red lenta y con el SERVIDOR mudo se probó con el texto anterior; la consulta no cambió después. El resto de la página sigue sin probarse en un aparato. Reporte y fotos en docs/audit/2026-12-24-anticipo-al-agendar/full-testing/ del workspace (tpv.md y evidencia/pax/). hz:2790c379:D3 (2026-12-29): precio que sube y que baja con el producto en la cuenta, también en un extra, probado en una PAX con red lenta, respuesta perdida y servidor colgado. Reporte y fotos en docs/audit/2026-12-29-lo-que-habia-al-vender/full-testing/ del workspace. hz:2eb4740a:D13 (2026-12-29): lo del descuento que se pone solo se leyó en el código de sourceRef; para esta guía no se probó en un aparato. hz:6099256e:D1 (2027-01-02): el aviso del anticipo y el de la cuenta ya abierta, con *Mesas* prendido y apagado, vistos en una N86. Reporte y fotos en docs/audit/2027-01-02-anticipo-sin-mesas/ del workspace."
   },
   "codex": {
     "lote": 5,

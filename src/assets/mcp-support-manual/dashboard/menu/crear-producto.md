@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - menu:create
 sourceRepo: avoqado-web-dashboard
-sourceRef: 290a2355c043a8ea9fb8464a2feefba85d0f30f8
+sourceRef: 3871b891535347d870ab82327c317ce9ef59b92c
 browserTested: 2026-11-24
 keywords:
   - dar de alta un producto
@@ -38,7 +38,7 @@ Para guardar un producto nuevo necesitas permiso para crear productos y, si le c
 - Si sale «La categoría es requerida», elige una categoría de la lista. Si todavía no tienes ninguna, créala primero en *Categorías*.
 - Si sale «El nombre del producto es requerido» o «El precio es requerido», llena ese campo.
 - Si cambias *Se vende por peso* después de escribir el costo, el costo se borra y sale en ámbar «Cambiaste cómo se vende: el costo anterior ya no aplica. Escríbelo de nuevo.»: escribe el *Costo por kilo* otra vez. Si tocas *Finalizar* sin costo, sale «Escribe el costo por kilo».
-- Si sale «Error» con «Error de validación: Se esperaba un número y llegó vacío», el producto no se guardó: en *Inventario* llena el *Costo por Unidad* y el *Punto de Reorden* y vuelve a tocar *Finalizar*.
+- Si al tocar *Finalizar* falta un dato de *Inventario*, el producto no se guardó: con «Escribe cuántas tienes (puede ser 0)» llena el *Stock Inicial*; con «El costo por unidad debe ser mayor que 0», el *Costo por Unidad*; con «Escribe el punto de reorden (puede ser 0)», el *Punto de Reorden*.
 - Si *Inventario* no se abre y dice «Tu usuario no tiene acceso al inventario de este negocio. Pídeselo a tu administrador.», tu usuario no puede contar piezas en este negocio: pídele ese permiso a tu administrador.
 - Si al tocar *Finalizar* sale «Ya no puedes contar las piezas de este producto: cambió tu acceso o tu plan. Apaga «Inventario» para guardarlo sin piezas, o pídele el permiso a tu administrador.», el producto no se guardó. Toca la ✕ de *Inventario* (si te pregunta, confirma con *Quitar*) y vuelve a tocar *Finalizar*.
 - Si sale «No pudimos revisar tu plan. Cierra esta ventana y vuelve a abrirla.», el producto no se guardó: cierra la ventana, ábrela otra vez y vuelve a llenarlo.

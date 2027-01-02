@@ -1697,31 +1697,7 @@ export async function openShiftForVenue(
     cashDrawerSessionId: apertura.cashDrawerSessionId,
   })
 
-  // 🔴 El aviso en tiempo real sólo cuando el turno se CREÓ. Si sólo se ligó, nadie abrió nada y
-  // anunciar `shift_opened` le pintaría al dashboard una apertura que no ocurrió.
-  // `logAction(SHIFT_OPENED)` ya lo escribe `abrirTurnoDeCaja`, con el mismo `data` de siempre.
-  if (apertura.shiftCreado && !apertura.reintento) {
-    try {
-      const broadcastingService = socketManager.getBroadcastingService()
-      if (broadcastingService) {
-        broadcastingService.broadcastShiftEvent(venueId, 'opened', {
-          shiftId: shift.id,
-          staffId: shift.staffId,
-          staffName: apertura.staffName,
-          status: 'OPEN',
-          startTime: shift.startTime.toISOString(),
-          venueId,
-        })
-        logger.info('✅ Broadcasted shift_opened event to dashboard', { shiftId: shift.id, venueId })
-      }
-    } catch (error) {
-      logger.error('❌ Failed to broadcast shift_opened event', {
-        shiftId: shift.id,
-        venueId,
-        error: error instanceof Error ? error.message : 'Unknown error',
-      })
-    }
-  }
+  // El aviso en vivo y la bitácora (`SHIFT_OPENED`) los hace `abrirTurnoDeCaja`, igual para la terminal que para el POS.
 
   return {
     ...shift,

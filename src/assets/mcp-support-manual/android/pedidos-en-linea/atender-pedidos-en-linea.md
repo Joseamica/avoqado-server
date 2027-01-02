@@ -10,7 +10,7 @@ money: true
 deviceTested: 2026-12-30
 versionMin: 2.25.13
 sourceRepo: avoqado-android
-sourceRef: 8c0e4c433c5a36804f44ee8ff1d0496e129a0d4a
+sourceRef: 1d24ff3bccbce126ccdbd70f527ae4f58b50c9ee
 keywords:
   - pedidos en línea
   - tienda en línea
@@ -90,6 +90,7 @@ Si el negocio eligió «No, entran solos» y prendió «Pagar en línea», la cl
 - Si la clienta dice «me cobraron y no recogí» o cambió de opinión: no se le devuelve solo. Lo decide el negocio, y se devuelve desde el panel, a su tarjeta o como saldo a favor; el POS no devuelve estos pedidos.
 - Si la clienta dice que no le deja pagar en línea: la tienda sólo ofrece «Pagar ahora con tarjeta» mientras una caja actualizada esté avisando los pedidos pagados (este POS al frente, con sesión e internet, u otra caja actualizada) y la tienda esté abierta. Si no, sólo se ofrece pagar en caja. Si el negocio también prendió «Cobrar con tarjeta aunque no haya nadie en caja», sin caja también se ofrece la tarjeta: se cobra al pedir y el pedido se prepara cuando la clienta llega. Si tu POS no lo enseña, actualízalo; mientras, búscalo en el panel, en *Ventas* › *Pedidos en línea* › *Bandeja*, en «Pagados en espera». En el panel, *Configuración* de *Pedidos en línea* dice si hoy se ofrece.
 - Si la clienta dice que le salió un cargo pendiente en su banco: si el pedido sigue en «Pagados en línea · ábrelo para cobrar», su dinero está apartado y se cobra al tocar *Abrir y cobrar*. Si nadie lo abrió a tiempo, se liberó y no se le cobró; quitar el pendiente depende de su banco.
+- Si el total de un pedido es menor que la suma de sus productos, el renglón verde con «−$…» dice qué premio, cupón o descuento trae: el total está bien. En «Por pagar» ya salía; en «Por aceptar» y «En preparación», desde la versión 2.25.88.
 - La nota «Pagado con paquete» en un producto quiere decir que la clienta lo pagó con los créditos de su paquete: cobra sólo el total del pedido, y nada si ya lo pagó con tarjeta en línea. En «Por pagar» la nota no sale en la tarjeta: guíate por el total. Si es $0.00, no hay nada que cobrar. Antes de aceptarlo lo puedes rechazar y su crédito regresa solo; ya en preparación cuenta como pagado y no trae *Cancelar pedido*: si ya no lo quiere, el gerente le regresa el crédito en el panel, en *Paquetes de Créditos* › *Compras* › *Ajustar Balance*. Si al agregar, quitar o regalar algo de ese pedido sale «Este pedido trae algo pagado con paquete: cóbralo o cancélalo completo.», cóbralo como está o cancélalo completo (su crédito regresa solo) y que lo pida otra vez.
 
 ## Sin internet

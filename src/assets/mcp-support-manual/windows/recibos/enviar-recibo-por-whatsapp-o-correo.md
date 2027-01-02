@@ -7,7 +7,7 @@ task: enviar-recibo-por-whatsapp-o-correo
 requiredPermissions:
   - payments:read
 sourceRepo: avoqado-android
-sourceRef: 5c1b99b4682dcbfb336f676b5af6cfc92d5434c8
+sourceRef: 1d24ff3bccbce126ccdbd70f527ae4f58b50c9ee
 keywords:
   - mandar el recibo por whatsapp
   - enviar ticket por whats

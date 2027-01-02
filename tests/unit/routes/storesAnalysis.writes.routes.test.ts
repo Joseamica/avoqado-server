@@ -1032,7 +1032,7 @@ describe('regresar a pendiente es un CAS sobre la validación que se leyó', () 
     expect(segundo.body.code).toBe('TIME_ENTRY_CHANGED')
     expect(segundo.body.message).toMatch(/cambió/)
     expect(ESTADO['te-cajero'].validationStatus).toBe('APPROVED')
-    expect(prismaMock.cashDeposit.deleteMany).toHaveBeenCalledTimes(1) // sólo el primer «deshacer»
+    expect(prismaMock.cashDeposit.deleteMany).not.toHaveBeenCalled() // el primero deshizo un rechazo: no trae depósito (hz:0e225ce4:D2)
     expect(reaprobacion.status).toBe(200) // repetición idempotente de la ronda 7
     expect(prismaMock.cashDeposit.create).toHaveBeenCalledTimes(1) // $150, no $300
     expect(bitacora('TIME_ENTRY_VALIDATION_RESET')).toHaveLength(1)

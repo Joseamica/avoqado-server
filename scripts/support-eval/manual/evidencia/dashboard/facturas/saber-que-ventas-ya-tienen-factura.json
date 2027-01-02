@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/facturas/saber-que-ventas-ya-tienen-factura",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "ee1e5097a581d2e3ddf3371f02cb801fc5bb0697",
+  "sourceRef": "5fd3f9d8f3ac29034d2d3a9abdd03f04fb7533a7",
   "version": "main",
   "pasos": [
     {
@@ -25,13 +25,13 @@
     {
       "paso": 1,
       "archivo": "src/pages/Order/Orders.tsx",
-      "linea": 1748,
+      "linea": 1752,
       "cita": "<ExportDialog"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Order/Orders.tsx",
-      "linea": 1106,
+      "linea": 1110,
       "cita": "...(puedeVerFacturas ? [{ id: 'factura', label: t('columns.customerInvoice'), defaultSelected: true }] : []),"
     },
     {
@@ -49,14 +49,14 @@
     {
       "paso": 3,
       "archivo": "avoqado-server/src/services/exports/exportadores/ordenes.exportador.ts",
-      "linea": 93,
+      "linea": 97,
       "cita": "{ id: 'factura', label: 'Factura del cliente', value: facturaParaExportar, factura: true },"
     },
     {
       "paso": 3,
       "archivo": "avoqado-server/src/services/exports/exportadores/ordenes.exportador.ts",
-      "linea": 67,
-      "cita": "if (!actual) return ''"
+      "linea": 71,
+      "cita": "if (!actual) return r.invoicedOutsideAt ? NO_SE_FACTURA.FACTURADA_POR_FUERA : ''"
     },
     {
       "paso": 4,
@@ -73,13 +73,13 @@
     {
       "paso": 4,
       "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
-      "linea": 139,
+      "linea": 141,
       "cita": "function buscarFactura(texto: string): Prisma.CfdiWhereInput {"
     },
     {
       "paso": 5,
       "archivo": "src/pages/Cfdi/CfdiList.tsx",
-      "linea": 659,
+      "linea": 668,
       "cita": "{t('list.buscarEnTodo')}"
     },
     {
@@ -97,7 +97,7 @@
     {
       "paso": 6,
       "archivo": "src/pages/Cfdi/CfdiList.tsx",
-      "linea": 283,
+      "linea": 284,
       "cita": "const ticket = ticketDeLaVenta(row.original.orderNumber)"
     },
     {
@@ -121,12 +121,12 @@
     {
       "permiso": "orders:read",
       "archivo": "avoqado-server/src/services/exports/exportadores/ordenes.exportador.ts",
-      "linea": 109
+      "linea": 113
     },
     {
       "permiso": "orders:read",
       "archivo": "src/pages/Cfdi/CfdiList.tsx",
-      "linea": 194
+      "linea": 195
     }
   ],
   "plan": [
@@ -146,7 +146,7 @@
     {
       "ruta": "Problema: en cancelación",
       "archivo": "avoqado-server/src/services/exports/exportadores/ordenes.exportador.ts",
-      "linea": 70
+      "linea": 74
     },
     {
       "ruta": "Problema: la global no cuenta",
@@ -166,7 +166,7 @@
     {
       "ruta": "Problema: Exportar en Facturas",
       "archivo": "src/pages/Cfdi/facturasExcel.ts",
-      "linea": 19
+      "linea": 20
     }
   ],
   "aparato": {

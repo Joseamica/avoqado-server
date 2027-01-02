@@ -8,7 +8,7 @@ requiredPermissions:
   - home:read
   - reports:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: fc7ad7c84b91b22b4549d21a4786d3f3be045c83
+sourceRef: f2a774e995f4e9e944e0132527e498122f1e5d76
 keywords:
   - ventas de la madrugada en el día anterior
   - no cuadra con el corte de caja

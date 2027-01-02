@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:create
 versionMin: 2.7.1
 sourceRepo: avoqado-tpv
-sourceRef: cbac5959465fd53fb3300ed2be7b019f6a80e8b0
+sourceRef: 89c05dfbb493983286f308ef9b60c99b750e38c8
 keywords:
   - vender productos
   - carrito
@@ -49,7 +49,7 @@ keywords:
 - *La terminal dice «… bajó de precio: ahora cuesta …»*. Lo cambiaron en el panel con el producto ya en la cuenta: el total ya trae el precio de hoy; revísalo y toca *Cobrar* otra vez. Si subió no avisa: se cobra el precio que ya veías. En versiones anteriores sale «La cuenta no cuadra con la terminal»: vuelve a armarla y actualiza la app.
 - *La terminal dice «No le cobres completo»*. El cliente que elegiste ya pagó en línea un anticipo de su cita de hoy (o su depósito al reservar: en ese caso dice «depósito», y se hace lo mismo), y en *Cobrar* no se descuenta. Toca el carrito: dice de cuánto es, la hora de su cita y qué hacer.
 - Con el anticipo, pide que marquen su llegada y cobra su cuenta en *Cuentas por cobrar*, en el inicio de la terminal, ya con el anticipo descontado. Si tu terminal no la tiene, actualiza la app o cóbrala en la tablet o en Windows.
-- *La terminal dice «No cobres aquí la cita de …»*. Ya marcaron su llegada y su cuenta está abierta, con el anticipo descontado: cóbrala en *Cuentas por cobrar* (o en *Mesas*, si es de una mesa).
+- *La terminal dice «No cobres aquí la cita de …»*. Su cuenta ya está abierta, con el anticipo descontado: cóbrala en *Cuentas por cobrar* (o en *Mesas*, si es de una mesa; sin ese botón, donde atienden las mesas).
 - *La terminal dice «La cita de … de hoy ya se cobró.»*. Su cuenta ya está pagada: si es la que estás cobrando, quítala de esta venta. Si se la reembolsaron, cobra sólo lo que le devolvieron.
 - En restaurantes, bares y cafeterías, desde la versión 2.25.4, estos avisos dicen «reserva» en vez de «cita»: son los mismos y se hace lo mismo.
 - Con el anticipo, si nadie puede marcar su llegada: cóbrale lo que falta (de un servicio de $800 con $300 de anticipo, $500) y pide que en el panel, en su cita, contesten «Le cobramos sólo lo que faltaba».

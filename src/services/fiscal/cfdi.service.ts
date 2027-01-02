@@ -1,6 +1,6 @@
 // src/services/fiscal/cfdi.service.ts
 import { csdExpiresAtSinComercio } from './autofacturaDelTicket'
-import { sinAbonosDevueltos } from './abonosDevueltos'
+import { loQueQuedoPagado, sinAbonosDevueltos } from './abonosDevueltos'
 import { BadRequestError, ConflictError, ProviderUnavailableError } from '../../errors/AppError'
 import { bloquearOrdenParaFacturar, bloquearOrdenesParaFacturar } from './admisionIva'
 import { negocioCambioDeOrganizacionError } from './exclusionContable'
@@ -48,7 +48,6 @@ import { DONDE_TIMBRE_EN_DUDA, timbreEnDuda } from './timbreEnDuda'
 import type { NotaDeDevolucion } from './facturaConDevolucion'
 import { leerReparto } from '../shared/repartoDescuento'
 import { NO_SE_FACTURA, NoSeFacturaError, porQueNoSeFactura, type PorQueNoSeFactura } from '../shared/cuentaDeEncargo'
-import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
 import { isReservationPrepaymentTenderKind, reservaDeSuMarca } from '../reservation/reservationPrepaymentPredicates'
 import { WHERE_ORDEN_DE_TARJETAS } from '../giftCards/giftCardMarks'
@@ -516,6 +515,9 @@ export interface IssueReceptor {
   email?: string
 }
 
+/** `motivo`: el tipo de pago de la mayor parte no tiene su forma del SAT, y cuál es. */
+type FormaDeLaFactura = { paymentMethod: PaymentMethod; tenderSatFormaPago?: string | null; motivo?: string }
+
 export interface LoadedOrderBundle {
   venueId: string
   venueSlug: string
@@ -538,6 +540,11 @@ export interface LoadedOrderBundle {
    * definir), y sin esto la factura salía "por definir" con el dato correcto en la base.
    */
   tenderSatFormaPago?: string | null
+  /**
+   * hz:57ef22f9:D13: sólo si la venta tuvo devoluciones, la forma de la mayor parte de lo que QUEDÓ pagado. Cuál de las dos lleva una factura
+   * lo dice `formaDeLaFactura`.
+   */
+  formaDeLoQueQuedo?: FormaDeLaFactura
   metodoPago: 'PUE' | 'PPD'
   subtotalCents: number
   taxCents: number
@@ -567,6 +574,13 @@ export interface LoadedOrderBundle {
   esEncargo?: boolean
   order: LoadedOrderForCfdiResuelto
 }
+
+/**
+ * La forma de pago de una factura por `totalCents`: si es por menos de lo cobrado (salió sin lo devuelto: F6, la extracción de una global y sus
+ * sustitutas), la de lo que quedó pagado; si es por el total (con su nota, o la devolución llegó después), la de todo lo cobrado.
+ */
+export const formaDeLaFactura = (b: LoadedOrderBundle, totalCents: number): FormaDeLaFactura =>
+  (totalCents < (b.paidCents ?? 0) && b.formaDeLoQueQuedo) || b
 
 export interface IssueCfdiDeps {
   findExistingCfdi: (idempotencyKey: string) => Promise<any | null>
@@ -1198,6 +1212,7 @@ export async function emitirConEntrada(
       // C3 (Tarea 7; spec §4.5): la sustituta de una factura por extracción CONSERVA lo extraído —mismos conceptos, montos, renglones y
       // `extraccion`—; sólo cambian el receptor, la relación 04 y la forma de pago si el dueño la corrigió (hz:e1c9f36f:D4). F6 (Review
       // Focus 5): igual la de una factura neta (`devoluciones` DESCONTADAS): recapturar la orden la volvería por el total.
+      const forma = formaDeLaFactura(bundle, extraidaDeLaOriginal.paidCents)
       entrada = structuredClone({
         ...extraidaDeLaOriginal,
         replacesCfdiId: sustitucion!.id,
@@ -1205,12 +1220,12 @@ export async function emitirConEntrada(
           ...extraidaDeLaOriginal.params,
           // La original pudo sellarse antes de que la factura llevara su ticket.
           ...ticketDeLaFactura(bundle.order.orderNumber),
-          formaPago: mapFormaPago(bundle.paymentMethod, bundle.tenderSatFormaPago),
+          formaPago: mapFormaPago(forma.paymentMethod, forma.tenderSatFormaPago),
           receptor: params.receptor,
           relation: { tipoRelacion: '04', relatedUuids: [sustitucion!.uuid] },
         },
       })
-      reasons = validar(entrada)
+      reasons = [...(forma.motivo ? [forma.motivo] : []), ...validar(entrada)]
     } else if (admitido.extraccion) {
       // Una venta que salió de su global sólo se sustituye desde una factura que salió de esa extracción.
       if (sustitucion) throw new ConflictError('La entrada fiscal de esta factura requiere revisión de soporte.')
@@ -2468,8 +2483,8 @@ export async function loadOrderForCfdiFromDb(
         // tarjeta) hay que ver si ALGÚN pago fue en efectivo, no solo el más reciente.
         // Sólo COBROS elegibles: REGULAR/FAST (`null` = legado). TEST y ADJUSTMENT no son ventas; REFUND
         // no resta — la devolución lleva su propia nota de crédito (`cfdiCreditNote.service`) —, salvo el abono devuelto que volvió a
-        // deberse (`abonosDevueltos.ts`): se lee sólo para saber que lo hubo.
-        where: { status: 'COMPLETED', OR: [{ type: { in: ['REGULAR', 'FAST'] } }, { type: null }, { reopenedAmount: { gt: 0 } }] },
+        // deberse (`abonosDevueltos.ts`): se lee sólo para saber que lo hubo, y cómo quedó pagada la venta (`formaDeLoQueQuedo`).
+        where: { status: 'COMPLETED', OR: [{ type: { in: ['REGULAR', 'FAST', 'REFUND'] } }, { type: null }] },
         orderBy: { createdAt: 'desc' },
         select: {
           id: true,
@@ -2872,21 +2887,25 @@ export async function loadOrderForCfdiFromDb(
     }
   }
 
-  // r1 B-2 (Anexo 20, spec §7): en una cuenta con cobro con SALDO, la forma del CFDI es la de MAYOR importe, con la MISMA regla que la
-  // global; `pay` sigue siendo sólo quien resuelve el emisor (el cobro con comercio, arriba): $500 de saldo + $100 con tarjeta ⇒ 01.
-  // Con saldo de regalo, crédito de cambio o un tipo de pago propio (hz:e1c9f36f:D4: pedido pagado en parte en la app y en parte en efectivo
-  // o con la terminal) gana la mayor forma; sin ellos se conserva la forma de siempre.
-  const ganaLaMayor = pays.some(
-    pp =>
-      isGiftCardTenderKind(pp.tenderType?.systemKind) ||
-      isExchangeCreditTenderKind(pp.tenderType?.systemKind) ||
-      (pp.method === 'OTHER' && !!pp.tenderType),
-  )
-  const ganadores = ganaLaMayor ? formaGanadoraDeCobros(pays).pagos : []
+  // Anexo 20 del SAT (FormaPago): la factura dice la forma con que se pagó la mayor parte, con la MISMA regla que la global; `pay` sigue
+  // siendo sólo quien resuelve el emisor (el cobro con comercio, arriba): $500 en efectivo + $100 con tarjeta ⇒ 01 (hz:57ef22f9:D13).
+  // Mitad y mitad, el SAT deja elegir: la de `pay`, casi siempre la tarjeta, que el cliente sí puede deducir arriba de $2,000.
+  // Un cobro sin forma del SAT y sin tipo de pago propio (no hay dónde ponérsela) no compite: la factura no se detiene por él, salvo que
+  // sea `pay` y además el mayor (sale 99 y la validación la detiene).
+  const deLaMayorParte = (de: typeof pays) =>
+    formaGanadoraDeCobros(
+      de.filter(pp => pp.id === pay.id || pp.tenderType || !isFormaPagoAmbiguous(pp.method, pp.tenderSatFormaPago)),
+      mapFormaPago(pay.method, pay.tenderSatFormaPago),
+    ).pagos
+  const ganadores = deLaMayorParte(pays)
   const porForma = ganadores[0] ?? pay
   // La mayor parte se cobró con un tipo de pago al que le falta su forma: no se adivina con la de la terminal (la global tampoco lo hace).
   if (porForma !== pay && porForma.tenderType && isFormaPagoAmbiguous(porForma.method, porForma.tenderSatFormaPago))
     return sin('FORMA_DE_PAGO_SIN_SAT', tipoQueMasSuma(ganadores))
+  const quedaron = order.payments.some(pp => pp.type === 'REFUND')
+    ? deLaMayorParte(await loQueQuedoPagado(db, order.venueId, orderId, pays))
+    : []
+  const [quedo] = quedaron
   return {
     venueId: order.venueId,
     venueSlug: order.venue.slug,
@@ -2897,6 +2916,17 @@ export async function loadOrderForCfdiFromDb(
     paymentMethod: porForma.method,
     tenderSatFormaPago: porForma.tenderSatFormaPago ?? null,
     metodoPago: 'PUE', // POS = PUE (PPD/REP deferred)
+    ...(quedo
+      ? {
+          formaDeLoQueQuedo: {
+            paymentMethod: quedo.method,
+            tenderSatFormaPago: quedo.tenderSatFormaPago ?? null,
+            ...(quedo.tenderType && isFormaPagoAmbiguous(quedo.method, quedo.tenderSatFormaPago)
+              ? { motivo: TEXTOS_NO_FACTURABLE.FORMA_DE_PAGO_SIN_SAT(tipoQueMasSuma(quedaron)) }
+              : {}),
+          },
+        }
+      : {}),
     subtotalCents,
     taxCents,
     paidCents,
