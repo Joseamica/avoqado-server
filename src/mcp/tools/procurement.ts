@@ -137,14 +137,14 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       const gate = await planGateMessage(venueId, ...INVENTORY_GATE)
       if (gate) return text({ ok: false, planRequired: true, error: gate })
       const existing = await prisma.supplier.findFirst({
-        where: { venueId, name: mismoNombre(fields.name) },
-        select: { id: true, name: true, active: true, deletedAt: true },
+        where: { venueId, name: mismoNombre(fields.name), deletedAt: null }, // uno borrado regresa con el alta (hz:ca90a0aa:D3)
+        select: { id: true, name: true, active: true },
       })
       if (existing)
         return text({
           ok: false,
           needsInput: true,
-          existingSupplier: { id: existing.id, name: existing.name, active: existing.active, archived: existing.deletedAt !== null },
+          existingSupplier: { id: existing.id, name: existing.name, active: existing.active, archived: false },
           error:
             'Este proveedor ya existe. Verifica si corresponde a lo solicitado; no lo crees de nuevo ni cambies su nombre para duplicarlo.',
         })
