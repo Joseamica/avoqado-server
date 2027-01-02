@@ -1705,12 +1705,12 @@ const descuentoDeRenglonSinCodigo = (nombre: string, pin: ReclamoDelPinDeCuenta 
       : pin.gerenteNoActivo
         ? 'lo autorizó un gerente que ya no está activo'
         : pin.noCuadra
-          ? 'cambió o es de otro carrito, y el código del gerente no lo cubre'
+          ? 'cambió o es de otro carrito, y el PIN del gerente no lo cubre'
           : pin.yaUsado
-            ? 'se autorizó con un código que ya se usó en otra venta (también si se canceló)'
+            ? 'se autorizó con un PIN que ya se usó en otra venta (también si se canceló)'
             : 'necesita otra vez la autorización de un gerente'
   return new ForbiddenError(
-    `El descuento «${nombre}» ${razon}. Quita el producto que lo lleva y vuelve a agregarlo con su descuento para pedir el código.`,
+    `El descuento «${nombre}» ${razon}. Quita el producto que lo lleva y vuelve a agregarlo con su descuento para pedir el PIN.`,
     DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
   )
 }
