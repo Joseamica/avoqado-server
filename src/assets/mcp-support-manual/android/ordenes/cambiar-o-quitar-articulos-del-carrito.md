@@ -24,6 +24,9 @@ keywords:
   - cobrar vale sin existencia
   - no me deja cobrar el vale
   - error en el pago con vales
+  - quitar un combo
+  - el combo sale en piezas
+  - el combo sale con precios raros
   - quitar un producto del vale
   - quitar solo un producto del vale
   - bajar piezas de un vale
@@ -58,7 +61,7 @@ En *Cobrar*, con productos en el carrito. En el teléfono, toca antes *Ver carri
 
 ## Problemas frecuentes
 
-- Un producto de una promoción no se abre: deslízalo hacia la izquierda y toca *Quitar combo* para quitar el combo completo.
+- Un combo sale en un solo renglón: su nombre, su precio y debajo sus productos, sin precio. No se abre. Deslízalo hacia la izquierda y toca *Quitar combo* para quitarlo completo. En versiones anteriores sale cada producto por separado, con su parte del precio (en un combo de $150, por ejemplo, $108.71 y $41.29): el total es el mismo, y al deslizar cualquiera se quita el combo completo. En la cuenta de una mesa y en *Cuentas* se lee igual.
 - Un producto que llegó con un vale (con candado) no se edita como los demás. Tócalo, o deslízalo hacia la izquierda, y elige:
   - *Quitar sólo éste*: se va ese producto y los demás del vale se quedan.
   - Con − y +, *Dejar N piezas*: el cliente se lleva menos piezas de las que trae el vale. No sube a más de las que mandó el área; las que falten agrégalas a mano. No sale en lo vendido por peso ni en un producto con descuento: ésos se quitan completos.

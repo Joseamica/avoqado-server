@@ -107,7 +107,7 @@
       ]
     },
     "android/clientes/canjear-credito": {
-      "sha256": "a9b8eea8e4083285e472d39b1056615d1e53d96c60364f5981d883843ee8a527",
+      "sha256": "f7c6f3936b678d32d5c16e6f7c6b686a9745e42fa8681fee70b7bf96360fa8a9",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
@@ -123,7 +123,7 @@
       "gateKind": "FEATURE"
     },
     "android/clientes/clases-que-le-quedan-a-un-cliente": {
-      "sha256": "4c206d41320c253cd86989919a4370550812f7a55fa1720e8190a814571efa63",
+      "sha256": "9962ee35772ab23a378be5b00c7a6f21e70862f10421d8705a7343649455f7e8",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read"
@@ -147,7 +147,7 @@
       "requiredPermissions": []
     },
     "android/clientes/vender-un-paquete-de-clases": {
-      "sha256": "bdf93fc1843632ccca000b3e0889f87200e947f04b12e5d3f7e114063cf0fc4f",
+      "sha256": "8d35acdc7e44dd5226115bf9404b71dc74780b32424e3786ffbaa72efb19e3d0",
       "requiredPermissions": [
         "creditPacks:read",
         "creditPacks:sell",
@@ -162,7 +162,7 @@
       ]
     },
     "android/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "95ab0b682a3b1464932c355d95178356fe0d4b3f57cd60e2b233e98dea144fec",
+      "sha256": "dbc5dd24e358908e4e631f3234c544a164093f0d010395cbc8923a4cf7a745df",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -218,13 +218,13 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "058c34311423ea24ba7fa89e013f225bbbe9b46fae6ed9691f3d344be97b1038",
+      "sha256": "97513ae226bc7e2ab109acd57c1eaa103e87d2c4b5dacf2e96b50fc70d773ae7",
       "requiredPermissions": [
         "discounts:apply"
       ]
     },
     "android/cobro/dividir-la-cuenta": {
-      "sha256": "ff2f13de4d4b370f1324137e705d96e4cfbf33939b2114e93aa75958f24cc5bd",
+      "sha256": "4162cc4344b80842b8dafd7fcbdbd2e3bd5bb18be3cf151d7818276ec8ae04e6",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -255,7 +255,7 @@
       "requiredPermissions": []
     },
     "android/cocina/marcar-comanda-lista": {
-      "sha256": "8ba0301db0c214c9cce7b7924aacc2b181e2f510a672b642b1c83b3fda8c4e2a",
+      "sha256": "5f1ce5a99fea5235bb035db18ded8491e63cf49b9208230a4873aff2e0ffa903",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -564,7 +564,7 @@
       ]
     },
     "android/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "8cfbba4cd24a2b314881c620d16095ca33168b322d04a85ec5b7acb116c739ad",
+      "sha256": "67f6f85ac2c1a1e6f6cfa09ad6fade0774d5b3466533d0ae83c79e11a30390c1",
       "requiredPermissions": []
     },
     "android/ordenes/para-llevar-entrega-o-recoger": {
@@ -1146,7 +1146,7 @@
       ]
     },
     "dashboard/equipo/gestionar-miembros": {
-      "sha256": "ba6b8384bf914dfdce3611984814576b10cd1795496500b49c673d9a90c0d0e4",
+      "sha256": "d5bbce6987ba939cf87642fd66fedd3cd3dc9ce5f84d95c24f02794c553bd004",
       "requiredPermissions": [
         "teams:invite"
       ]
@@ -1664,7 +1664,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/promociones/crear-o-editar-cupon": {
-      "sha256": "9f16116b8e668d301b2c166a7b76668f5ecd13d6af81e67a800ac3b88dcfef52",
+      "sha256": "39081d705a0ff6d50d23198a7f53d7720058d714b0f2baa92e3a2840caf783f4",
       "requiredPermissions": [
         "coupons:read"
       ],
@@ -2194,7 +2194,7 @@
       ]
     },
     "tpv/cobro/aplicar-descuento-o-cupon": {
-      "sha256": "0d48dde1bf340b0aace4d326c65cddb0ecedfbdf59b192c1cae1e075b51b2451",
+      "sha256": "a7a86383a585f6c18da8967dccbf31337f6f39b14774fcf794a116bbfbbdb525",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -2336,7 +2336,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "83f9adbda6790d81ada99bd1f0378ae2296c7dd1b827a4f8191dd303dc567d61",
+      "sha256": "f7ad8ec7024d04ca1b788f3164ca92f6a0184472be8ae3e25467df922f36a3b3",
       "requiredPermissions": [
         "discounts:apply"
       ],
@@ -2566,7 +2566,7 @@
       ]
     },
     "windows/clientes/canjear-credito": {
-      "sha256": "f734c6748558e1d853f06a628d28d5f471ccf4358cb9a16d33286de4ae2994cd",
+      "sha256": "3fe4675907ac7338bff169e65f811ef9d148055a7fe6eb9eadc2445337be03df",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
@@ -2582,7 +2582,7 @@
       "gateKind": "FEATURE"
     },
     "windows/clientes/clases-que-le-quedan-a-un-cliente": {
-      "sha256": "5e9ac739169da04eb6ef1e1ea40ea6bf50fea63da24866f4ef2739f9f0fe9443",
+      "sha256": "4ac82cc54e510646041669447a218d0b4bdcd941408aa122066ffc309741f147",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read"
@@ -2606,7 +2606,7 @@
       "requiredPermissions": []
     },
     "windows/clientes/vender-un-paquete-de-clases": {
-      "sha256": "cfc7a876747084ea77db86d142b719c13012ca604171042b2e765bac6a7bc385",
+      "sha256": "9220cf94b5a31929d81b834806154eb14b9f605f3adcca5dfc6bf37088258bdf",
       "requiredPermissions": [
         "creditPacks:read",
         "creditPacks:sell",
@@ -2621,7 +2621,7 @@
       ]
     },
     "windows/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "35e40980de9e9ed0cdfc683a13cd0d029d567a203c4f06d926a474180571431f",
+      "sha256": "f011ad136f5ae24a53532a90fd9e886c44aff01bec341813ccfc9b895d894626",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -2683,13 +2683,13 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "a26383fa68f527f25264e352c8d9bae42b0ee0843c7b3213a34f271bfbcb59c0",
+      "sha256": "9e12ddda2b58407cbb304339bab290abb785d97e5321ff733283557c8b34963b",
       "requiredPermissions": [
         "discounts:apply"
       ]
     },
     "windows/cobro/dividir-la-cuenta": {
-      "sha256": "e5a0ddc2c547610a6624e26af55fa2f30011cbec33fb9277131c7534cb75f278",
+      "sha256": "d914c03f833b1ffefd528832770ef0b3553bd7d5702a271dfd8e155c41b6c695",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2720,7 +2720,7 @@
       "requiredPermissions": []
     },
     "windows/cocina/marcar-comanda-lista": {
-      "sha256": "b2dcac21e7e4549dd8ea58b1cd804fff7ec4d5e52efd6c7570146971257891a3",
+      "sha256": "fdf5f19cbb73834d7b0c3e08fb3359134efab8fffcda2b84029d0492469dad7e",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -3043,7 +3043,7 @@
       ]
     },
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "53183dca579b950e400709e907fdb8c1aed04d0c284653c4868a3baa8d621086",
+      "sha256": "1828fe3ca3a2ed38517c092140d9f5449a3e31c43f7b95fba3ebed7edec1b43b",
       "requiredPermissions": []
     },
     "windows/ordenes/para-llevar-entrega-o-recoger": {

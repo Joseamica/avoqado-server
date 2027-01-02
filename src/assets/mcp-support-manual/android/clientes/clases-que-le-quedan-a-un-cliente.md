@@ -27,22 +27,22 @@ keywords:
 
 ## Antes de empezar
 
-Sí, está en su ficha, en *Membresías*. Busca a la persona a cuyo nombre se vendió el paquete: si lo compró la mamá con su nombre, está en la ficha de la mamá.
+Sí, está en su ficha, en *Paquetes* (antes *Membresías*). Busca a la persona a cuyo nombre se vendió el paquete: si lo compró la mamá con su nombre, está en la ficha de la mamá.
 
 ## Pasos
 
 1. Entra a *Más* › *Clientes*.
 2. Busca a la persona y toca su nombre.
-3. En *Membresías* lee cuántas le quedan: «4 de 8 disponibles» quiere decir que le quedan 4. Si no tiene límite dice «Ilimitado», a veces con «empieza en la primera clase» o «vence el …».
+3. En *Paquetes* lee cuántas le quedan: «4 de 8 disponibles» quiere decir que le quedan 4. Si no tiene límite dice «Ilimitado», a veces con «empieza en la primera clase» o «vence el …».
 
 ## Al cobrar
 
-En *Cobrar*, al agregar a esa persona con *Agregar cliente*, la venta también enseña su tarjeta *Membresías* con lo que tiene disponible.
+En *Cobrar*, al agregar a esa persona con *Agregar cliente*, la venta también enseña su tarjeta *Paquetes* con lo que tiene disponible.
 
 ## Problemas frecuentes
 
 - «Sin paquetes activos»: no tiene clases por usar. Puede que ya las haya gastado, que el paquete esté vencido o que se haya vendido a otro nombre. Revisa si esa persona tiene dos fichas.
-- «Tu puesto no tiene permiso para ver las membresías.»: pídeselo a un gerente.
+- «Tu puesto no tiene permiso para ver los paquetes.» (antes, «las membresías»): pídeselo a un gerente.
 - «No se pudieron cargar sus paquetes. Puede que sí tenga: …»: no quiere decir que no tenga. Revisa la conexión y toca *Reintentar*.
 - Quieres saber cuándo vence uno que no es ilimitado: el POS no lo dice. Un administrador lo ve en el panel, en la ficha del cliente.
 - Le quedan menos de las que esperabas: cada reservación pagada con el paquete y cada *Canjear* descuentan.

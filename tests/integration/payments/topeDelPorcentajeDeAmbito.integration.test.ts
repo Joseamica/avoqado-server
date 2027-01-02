@@ -261,7 +261,7 @@ describe('🔴 D5: un % de ámbito guarda lo que le cabe a sus renglones', () =>
 })
 
 describe('🔴 D6: un cupón de producto o categoría por la API de la TPV se rechaza como en la venta nueva', () => {
-  const cupon = async (scope: 'CATEGORY' | 'ORDER' | 'CUSTOMER_GROUP') => {
+  const cupon = async (scope: 'CATEGORY' | 'ORDER') => {
     const d = await prisma.discount.create({
       data: {
         venueId,
@@ -287,9 +287,10 @@ describe('🔴 D6: un cupón de producto o categoría por la API de la TPV se re
     expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 0, total: 200 })
   })
 
-  it.each(['ORDER', 'CUSTOMER_GROUP'] as const)('control — un cupón de alcance de cuenta (%s) sigue igual (Codex r3 #2)', async scope => {
+  // El de un grupo de clientes, con su regla de para quién vale: `cuponDeGrupo.integration.test.ts` (hz:2d85d6fc:D22).
+  it('control — un cupón de toda la cuenta sigue igual (Codex r3 #2)', async () => {
     const orderId = await cuenta([aId, cId])
-    expect(await applyCouponCode(venueId, orderId, await cupon(scope), staffVenueId)).toMatchObject({ success: true, amount: 160 })
+    expect(await applyCouponCode(venueId, orderId, await cupon('ORDER'), staffVenueId)).toMatchObject({ success: true, amount: 160 })
     expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 160, total: 40 })
   })
 })
