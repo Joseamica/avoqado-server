@@ -1,5 +1,4 @@
 import logger from '@/config/logger'
-import socketManager from '@/communication/sockets'
 import { AUTO_CLOSED_BY_NAME } from './cashDrawerAutoClose'
 
 interface AperturaPorAvisar {
@@ -15,8 +14,11 @@ interface AperturaPorAvisar {
  *
  * Se llama DESPUÉS del commit y nunca lanza: la caja ya quedó abierta. El aviso no lleva importes (`ShiftEventPayload`).
  */
-export function avisarAperturaDeTurno(venueId: string, { abierto, relevado }: AperturaPorAvisar): void {
+export async function avisarAperturaDeTurno(venueId: string, { abierto, relevado }: AperturaPorAvisar): Promise<void> {
+  if (!abierto && !relevado) return
   try {
+    // Al usarse y no arriba: los sockets cargan medio servidor y desde aquí cerraban un ciclo (`grafoDeImports.guard.test.ts`).
+    const { default: socketManager } = await import('@/communication/sockets')
     const broadcasting = socketManager.getBroadcastingService()
     if (!broadcasting) return
     if (relevado) {

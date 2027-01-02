@@ -1363,7 +1363,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
   // Un reintento no abrió nada: ni outbox del POS ni bitácora — todo eso ya pasó la primera vez.
   if (resultado.reintento) return resultado
 
-  avisarAperturaDeTurno(venueId, {
+  await avisarAperturaDeTurno(venueId, {
     relevado: turnoRelevado,
     abierto: resultado.shiftCreado
       ? { shiftId: resultado.shiftId, staffId: quienAbrio, staffName: resultado.staffName, startTime: momentoDeApertura }
