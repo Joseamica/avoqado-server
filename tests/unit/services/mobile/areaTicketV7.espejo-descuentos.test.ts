@@ -176,6 +176,7 @@ const cobrar = (extra: Record<string, unknown> = {}) =>
 describe('Vales V7: cada descuento del cobro deja su fila espejo marcada (na24531d, fase 1)', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    prismaMock.upsellRule.groupBy.mockResolvedValue([]) // D27: ningún producto trae un descuento de una sugerencia
     ordenCreada = undefined
     // hz:0555ee15:D5: armar la venta revisa la existencia de lo no apartado (lee los renglones y los apartados de la sesión); aquí no hay nada.
     prismaMock.orderItem.findMany.mockResolvedValue([])

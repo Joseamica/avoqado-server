@@ -99,6 +99,7 @@ let borrarAntesDeInsertar: string[]
 
 beforeEach(() => {
   jest.clearAllMocks()
+  prismaMock.upsellRule.groupBy.mockResolvedValue([]) // D27: ningún producto trae un descuento de una sugerencia
   enLaBase = [deHoy()]
   borrarAntesDeInsertar = []
   prismaMock.$transaction.mockImplementation(async (callback: any) => callback(prismaMock))

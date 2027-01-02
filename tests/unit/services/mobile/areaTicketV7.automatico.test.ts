@@ -116,6 +116,7 @@ let sesion: any
 
 beforeEach(() => {
   jest.clearAllMocks()
+  prismaMock.upsellRule.groupBy.mockResolvedValue([]) // D27: ningún producto trae un descuento de una sugerencia
   enLaBase = [deHoy(), deHoy({ id: 'd10', name: '10 %', value: D(10), autoApplyInPos: false })]
   borrarAntesDeInsertar = []
   ordenCreada = undefined
