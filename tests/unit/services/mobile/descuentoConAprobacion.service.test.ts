@@ -1255,7 +1255,8 @@ describe('D6 · B: el escritor juzga el descuento de cuenta que aplica (permiso,
         expect(f.consumedAt).toBeNull()
         const cuenta = db.descuentos.find(d => d.orderId === creada.id && d.name === 'Descuento de la cuenta')
         expect(cuenta?.authorizedById ?? null).toBeNull()
-        expect(bitacora('DESCUENTO_SIN_PERMISO_SIN_RED')).toHaveLength(1)
+        // hz:2d85d6fc:D27: el del renglón tampoco trae PIN: se marca aparte del de la cuenta.
+        expect(bitacora('DESCUENTO_SIN_PERMISO_SIN_RED').map((l: any) => l.data.discountId)).toEqual(['desc-x', null])
       } finally {
         delete catalogo['desc-x']
       }

@@ -318,7 +318,8 @@ const prismaMock: any = {
   separacionDeCuenta: createMockModel(),
   // Upsell "¿Algo más?" — este registro es MANUAL: sin la entrada aquí,
   // `prisma.upsellRule` es undefined y cualquier test que lo toque truena.
-  upsellRule: createMockModel(),
+  // hz:2d85d6fc:D27: un descuento a mano en un producto pregunta si venía de una sugerencia; por default, ninguna.
+  upsellRule: { ...createMockModel(), groupBy: jest.fn().mockResolvedValue([]) },
   upsellImpression: createMockModel(),
   upsellAcceptance: createMockModel(),
   upsellAiRun: createMockModel(),
