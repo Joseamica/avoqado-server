@@ -645,6 +645,7 @@ router.patch('/team/:staffId/role', orgTeamMemberAccess, async (req: Request, re
     // mandando en todas (hz:0817eb11:D2). Se apartan las dueñas del negocio y se cuenta después: si dos se bajan a la vez, una espera y
     // ya ve lo que guardó la otra. La invitada que no ha aceptado (persona apagada) no cuenta como otra dueña. También se aparta el
     // registro de la persona, sea cual sea: si otra petición la está haciendo dueña, se espera y se ve (hz:0817eb11:D2).
+    let administrabaLaOrganizacion = false
     const esUltimaDuena = await withDeadlockRetry(
       async tx => {
         const apartadas = await tx.$queryRaw<Array<{ staffId: string; role: OrgRole; vigente: boolean }>>`
@@ -662,6 +663,15 @@ router.patch('/team/:staffId/role', orgTeamMemberAccess, async (req: Request, re
             where: { staffId, organizationId: orgId, isActive: true },
             data: { role: loSera ? 'OWNER' : 'MEMBER' },
           })
+        }
+        // Por debajo de Administrador tampoco administra la organización: con su registro ADMIN seguía en sus pantallas (hz:4ee4657b:D3).
+        // `role` va en el WHERE para no tocar a quien sólo tiene lectura (VIEWER) y para saber si de verdad lo perdió.
+        if (ROLE_HIERARCHY[role] < ROLE_HIERARCHY.ADMIN) {
+          const { count } = await tx.staffOrganization.updateMany({
+            where: { staffId, organizationId: orgId, isActive: true, role: 'ADMIN' },
+            data: { role: 'MEMBER' },
+          })
+          administrabaLaOrganizacion = count > 0
         }
         await tx.staffVenue.updateMany({ where: { staffId, venue: { organizationId: orgId } }, data: { role } })
         return false
@@ -682,7 +692,8 @@ router.patch('/team/:staffId/role', orgTeamMemberAccess, async (req: Request, re
       action: 'ROLE_UPDATED',
       entity: 'Staff',
       entityId: staffId,
-      data: { orgId, newRole: role },
+      // Ese registro sólo se lo regresa SOPORTE: aquí queda dicho que lo tenía.
+      data: { orgId, newRole: role, ...(administrabaLaOrganizacion && { previousOrgRole: 'ADMIN' }) },
     })
 
     res.json({ success: true, data: { message: 'Role updated across all venues', role } })

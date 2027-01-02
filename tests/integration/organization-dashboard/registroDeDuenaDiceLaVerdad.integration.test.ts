@@ -10,6 +10,8 @@ import request from 'supertest'
 import { OrgRole, StaffRole } from '@prisma/client'
 import organizationConfigRouter from '@/routes/dashboard/organizationConfig.routes'
 import { getUserAccess } from '@/services/access/access.service'
+import { esSupervisorOMasDeLaOrganizacion } from '@/services/access/supervisorDeLaOrganizacion'
+import { logAction } from '@/services/dashboard/activity-log.service'
 import { hardDeleteTeamMember, removeTeamMember } from '@/services/dashboard/team.dashboard.service'
 import { processTeamInvites } from '@/services/onboarding/venueCreation.service'
 import { esDuenoDeLaOrganizacion } from '@/services/staffOrganization.service'
@@ -169,12 +171,43 @@ describe('cambiarle el puesto en el equipo del negocio', () => {
     expect(await registroDe(x, n.orgId)).toMatchObject({ role: OrgRole.MEMBER, isActive: true })
   })
 
-  it('a quien no es dueña sólo le cambia las fichas: el ADMIN de la organización conserva su registro', async () => {
+  // hz:4ee4657b:D3: con el registro ADMIN seguía abriendo y cambiando las pantallas de la organización, aunque ya fuera gerente o mesera.
+  it.each([
+    [StaffRole.MANAGER, OrgRole.ADMIN, OrgRole.MEMBER],
+    [StaffRole.WAITER, OrgRole.ADMIN, OrgRole.MEMBER],
+    [StaffRole.ADMIN, OrgRole.ADMIN, OrgRole.ADMIN],
+    // Ser administradora en sus sucursales no la hace administradora de la organización: eso sólo lo da SOPORTE.
+    [StaffRole.ADMIN, OrgRole.MEMBER, OrgRole.MEMBER],
+    [StaffRole.CASHIER, OrgRole.VIEWER, OrgRole.VIEWER],
+  ])('a %s, con registro %s en el negocio: queda %s', async (puesto, antes, despues) => {
     const n = await negocio()
+    const [duena, otra] = [await persona(n), await persona(n, { org: antes, puesto: StaffRole.ADMIN })]
+    expect((await cambiar('role', n.orgId, duena, otra, { role: puesto })).status).toBe(200)
+    expect(await registroDe(otra, n.orgId)).toMatchObject({ role: despues, isActive: true })
+    expect((await fichasDe(otra)).map(f => f.role)).toEqual([puesto, puesto])
+    // Sólo SOPORTE se lo puede regresar: la Bitácora tiene que decir que lo tenía.
+    expect(
+      jest
+        .mocked(logAction)
+        .mock.calls.map(([a]) => a)
+        .filter(a => a.entityId === otra),
+    ).toEqual([
+      expect.objectContaining({
+        action: 'ROLE_UPDATED',
+        data: { orgId: n.orgId, newRole: puesto, ...(antes !== despues && { previousOrgRole: antes }) },
+      }),
+    ])
+    expect(await esSupervisorOMasDeLaOrganizacion({ userId: otra }, n.orgId)).toBe(
+      puesto === StaffRole.MANAGER || puesto === StaffRole.ADMIN,
+    )
+  })
+
+  it('🔴 bajarla en este negocio no le quita lo que administra en otro', async () => {
+    const [n, otro] = [await negocio(), await negocio()]
     const [duena, admin] = [await persona(n), await persona(n, { org: OrgRole.ADMIN, puesto: StaffRole.ADMIN })]
-    expect((await cambiar('role', n.orgId, duena, admin, { role: 'MANAGER' })).status).toBe(200)
-    expect(await registroDe(admin, n.orgId)).toMatchObject({ role: OrgRole.ADMIN })
-    expect((await fichasDe(admin)).map(f => f.role)).toEqual([StaffRole.MANAGER, StaffRole.MANAGER])
+    await prisma.staffOrganization.create({ data: { staffId: admin, organizationId: otro.orgId, role: OrgRole.ADMIN } })
+    expect((await cambiar('role', n.orgId, duena, admin, { role: 'WAITER' })).status).toBe(200)
+    expect(await registroDe(admin, otro.orgId)).toMatchObject({ role: OrgRole.ADMIN })
   })
 })
 
