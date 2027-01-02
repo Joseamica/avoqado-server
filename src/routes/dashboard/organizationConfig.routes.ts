@@ -19,7 +19,7 @@ import { logAction } from '../../services/dashboard/activity-log.service'
 import { PIN_TAPADO } from '../../services/dashboard/team.dashboard.service'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { StaffRole } from '@prisma/client'
+import { OrgRole, StaffRole } from '@prisma/client'
 import { canAssignRole, ROLE_HIERARCHY } from '../../lib/permissions'
 import { validateRequest } from '../../middlewares/validation'
 import { updateOrgTpvDefaultsSchema } from '../../schemas/dashboard/tpv.schema'
@@ -643,15 +643,17 @@ router.patch('/team/:staffId/role', orgTeamMemberAccess, async (req: Request, re
 
     // El puesto en todas sus sucursales y su registro en el negocio, juntos: con sólo las fichas, la dueña bajada a «Cajera» seguía
     // mandando en todas (hz:0817eb11:D2). Se apartan las dueñas del negocio y se cuenta después: si dos se bajan a la vez, una espera y
-    // ya ve lo que guardó la otra. La invitada que no ha aceptado (persona apagada) no cuenta como otra dueña.
+    // ya ve lo que guardó la otra. La invitada que no ha aceptado (persona apagada) no cuenta como otra dueña. También se aparta el
+    // registro de la persona, sea cual sea: si otra petición la está haciendo dueña, se espera y se ve (hz:0817eb11:D2).
     const esUltimaDuena = await withDeadlockRetry(
       async tx => {
-        const duenas = await tx.$queryRaw<Array<{ staffId: string; vigente: boolean }>>`
-          SELECT so."staffId", (s.active AND so."leftAt" IS NULL) AS vigente FROM "StaffOrganization" so
+        const apartadas = await tx.$queryRaw<Array<{ staffId: string; role: OrgRole; vigente: boolean }>>`
+          SELECT so."staffId", so.role, (s.active AND so."leftAt" IS NULL) AS vigente FROM "StaffOrganization" so
           JOIN "Staff" s ON s.id = so."staffId"
-          WHERE so."organizationId" = ${orgId} AND so.role = 'OWNER' AND so."isActive"
+          WHERE so."organizationId" = ${orgId} AND (so.role = 'OWNER' OR so."staffId" = ${staffId}) AND so."isActive"
           ORDER BY so.id
           FOR UPDATE OF so`
+        const duenas = apartadas.filter(a => a.role === 'OWNER')
         const esDuena = duenas.some(d => d.staffId === staffId)
         const loSera = role === StaffRole.OWNER
         if (esDuena && !loSera && !duenas.some(d => d.staffId !== staffId && d.vigente)) return true

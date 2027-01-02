@@ -140,6 +140,35 @@ describe('cambiarle el puesto en el equipo del negocio', () => {
     }
   })
 
+  it('🔴 la hacen Propietaria justo cuando otra la baja a Mesera: si gana la bajada, deja de ser dueña también por dentro', async () => {
+    const n = await negocio()
+    const [duena, x] = [await persona(n), await persona(n, { org: OrgRole.MEMBER, puesto: StaffRole.CASHIER })]
+    let bajada!: Promise<request.Response>
+    await prisma.$transaction(
+      async tx => {
+        // El ascenso, sin confirmar todavía: tiene apartada a la dueña y X ya es OWNER por dentro y en sus fichas.
+        await tx.$queryRaw`SELECT id FROM "StaffOrganization" WHERE "staffId" = ${duena} AND "organizationId" = ${n.orgId} FOR UPDATE`
+        await tx.staffOrganization.updateMany({ where: { staffId: x, organizationId: n.orgId }, data: { role: OrgRole.OWNER } })
+        await tx.staffVenue.updateMany({ where: { staffId: x }, data: { role: StaffRole.OWNER } })
+        bajada = Promise.resolve(cambiar('role', n.orgId, duena, x, { role: 'WAITER' }))
+        // Se confirma sólo cuando la bajada ya está detenida esperando ESTA transacción.
+        for (let i = 0; ; i += 1) {
+          // Sin esto, la transacción sigue viendo la lista de conexiones de su primera lectura.
+          await tx.$executeRaw`SELECT pg_stat_clear_snapshot()`
+          const [{ detenidas }] = await tx.$queryRaw<[{ detenidas: bigint }]>`
+            SELECT count(*) AS detenidas FROM pg_stat_activity WHERE pg_backend_pid() = ANY (pg_blocking_pids(pid))`
+          if (detenidas > 0n) break
+          if (i === 100) throw new Error('la bajada nunca se detuvo por el candado')
+          await new Promise(r => setTimeout(r, 50))
+        }
+      },
+      { timeout: 15_000 },
+    )
+    expect((await bajada).status).toBe(200)
+    expect((await fichasDe(x)).map(f => f.role)).toEqual([StaffRole.WAITER, StaffRole.WAITER])
+    expect(await registroDe(x, n.orgId)).toMatchObject({ role: OrgRole.MEMBER, isActive: true })
+  })
+
   it('a quien no es dueña sólo le cambia las fichas: el ADMIN de la organización conserva su registro', async () => {
     const n = await negocio()
     const [duena, admin] = [await persona(n), await persona(n, { org: OrgRole.ADMIN, puesto: StaffRole.ADMIN })]
