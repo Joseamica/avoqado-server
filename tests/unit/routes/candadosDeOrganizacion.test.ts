@@ -52,10 +52,11 @@ it('🔴 las consultas de dueño/personal exigen fila y persona ACTIVAS', async 
   expect(prismaMock.staffOrganization.findFirst).toHaveBeenCalledWith(
     expect.objectContaining({ where: expect.objectContaining({ isActive: true, staff: { active: true } }) }),
   )
-  prismaMock.staffVenue.findFirst.mockResolvedValueOnce({ id: 'sv' } as any)
+  // Las dos puertas preguntan lo mismo: la membresía vigente, nunca una ficha OWNER (hz:0817eb11:D2).
+  prismaMock.staffOrganization.findFirst.mockClear()
   await correr(ownerConfig, { userId: 'u', orgId: 'org-1', role: 'OWNER' })
-  expect(prismaMock.staffVenue.findFirst).toHaveBeenCalledWith(
-    expect.objectContaining({ where: expect.objectContaining({ active: true, staff: { active: true }, role: 'OWNER' }) }),
+  expect(prismaMock.staffOrganization.findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({ where: expect.objectContaining({ role: 'OWNER', isActive: true, leftAt: null, staff: { active: true } }) }),
   )
 })
 
@@ -130,9 +131,15 @@ describe('checkOrgAccess · dueño de otro negocio', () => {
     sucursales?: { organizationId: string; role: string; active?: boolean }[]
   }) => {
     prismaMock.staff.findUnique.mockImplementation(async ({ where }: any) => (where.id === 'u' ? { active: filas.persona ?? true } : null))
-    prismaMock.staffOrganization.findUnique.mockImplementation(async ({ where: { staffId_organizationId: llave } }: any) =>
-      llave.staffId === 'u' ? (filas.organizaciones.find(f => f.organizationId === llave.organizationId) ?? null) : null,
-    )
+    prismaMock.staffOrganization.findFirst.mockImplementation(async ({ where }: any) => {
+      const fila = filas.organizaciones.find(
+        f =>
+          f.organizationId === where.organizationId &&
+          (where.role === undefined || f.role === where.role) &&
+          (where.isActive === undefined || f.isActive === where.isActive),
+      )
+      return where.staffId === 'u' && fila && (!where.staff?.active || (filas.persona ?? true)) ? { id: 'so' } : null
+    })
     prismaMock.staffVenue.findFirst.mockImplementation(async ({ where }: any) => {
       const cumple = (filas.sucursales ?? []).some(
         ({ active = true, ...f }) =>
@@ -174,12 +181,12 @@ describe('checkOrgAccess · dueño de otro negocio', () => {
     await esperaPasar({ ...sesionEnA, role: 'WAITER' })
   })
 
-  it('dueño de B de cuenta vieja (miembro, con ficha OWNER en una sucursal de B): pasa a B', async () => {
+  it('miembro de B con ficha OWNER en UNA de sus sucursales: 403 (hz:0817eb11:D2)', async () => {
     base({
       organizaciones: [{ organizationId: B, role: 'MEMBER', isActive: true }],
       sucursales: [{ organizationId: B, role: 'OWNER' }],
     })
-    await esperaPasar(sesionEnA)
+    await espera403(sesionEnA)
   })
 
   it('miembro de B cuya ficha OWNER ya se dio de baja: 403', async () => {

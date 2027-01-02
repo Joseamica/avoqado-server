@@ -12,7 +12,7 @@ import { prismaMock } from '@tests/__helpers__/setup'
  * (`OwnerProtectedRoute`), y la bitácora de una sucursal es del dueño (`activity:read`, sólo OWNER).
  *
  * Ahora las dos piden al DUEÑO de la organización con la regla con la que ya hereda OWNER en todas sus
- * sucursales (`esDuenoDeLaOrganizacion`: fila OWNER de la org, o la cuenta vieja que es miembro y OWNER de
+ * sucursales (`esDuenoDeLaOrganizacion`: fila OWNER de la org, nunca la de
  * una sucursal suya), o al superadmin de verdad.
  *
  * La autorización es la REAL; sólo se simulan la autenticación, la capa de datos y el servicio que lee.
@@ -160,6 +160,7 @@ describe.each(PUERTAS)('%s', (_label, pedir, servicio) => {
     ['el administrador de una sucursal', 'admin-sucursal', 'ADMIN'],
     ['un miembro de la org sin sucursal', 'miembro-org', 'VIEWER'],
     ['el administrador de la org (no dueño)', 'admin-org', 'ADMIN'],
+    ['la dueña de UNA sucursal (hz:0817eb11:D2)', 'duena-vieja', 'OWNER'],
   ])('🔴 %s → 403 en español y no se lee nada', async (_l, userId, rol) => {
     const res = await pedir(userId, rol)
 
@@ -171,7 +172,6 @@ describe.each(PUERTAS)('%s', (_label, pedir, servicio) => {
 
   it.each([
     ['el dueño de la organización', 'dueno-org', 'OWNER'],
-    ['la dueña de cuenta vieja (OWNER de su sucursal)', 'duena-vieja', 'OWNER'],
     ['el superadmin de verdad', 'super-1', 'SUPERADMIN'],
   ])('%s sí puede leerla', async (_l, userId, rol) => {
     const res = await pedir(userId, rol)

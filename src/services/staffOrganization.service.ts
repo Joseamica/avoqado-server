@@ -97,7 +97,7 @@ export async function getOrganizationIdFromVenue(venueId: string, db: Prisma.Tra
  * token's active venue) can authorize correctly:
  *   1. Direct StaffVenue membership (active) on this venue → access.
  *   2. SUPERADMIN (in any venue) → access to ANY venue.
- *   3. OWNER (in any venue) → access to any venue of an org they belong to.
+ *   3. Owner of the venue's organization (`esDuenoDeLaOrganizacion`) → access to any of its venues.
  *
  * Use this instead of comparing `authContext.venueId === venueId`, which gives
  * false negatives for multi-venue OWNERs whose token reflects a different
@@ -111,7 +111,7 @@ export async function userHasVenueAccess(staffId: string, venueId: string): Prom
   })
   if (directMembership) return true
 
-  // 2 & 3. SUPERADMIN → any venue; OWNER → any venue of an org they belong to.
+  // 2. SUPERADMIN → any venue.
   const memberships = await prisma.staffVenue.findMany({
     where: { staffId, active: true },
     select: { role: true },
@@ -119,45 +119,28 @@ export async function userHasVenueAccess(staffId: string, venueId: string): Prom
   const isSuperAdmin = memberships.some(m => m.role === 'SUPERADMIN')
   if (isSuperAdmin) return true
 
-  // 🔴 Dueño de ESA organización, no «dueño en algún lado»: ver `esDuenoDeLaOrganizacion`.
-  if (memberships.some(m => m.role === 'OWNER')) {
-    const venue = await prisma.venue.findUnique({
-      where: { id: venueId },
-      select: { organizationId: true },
-    })
-    if (venue && (await esDuenoDeLaOrganizacion(staffId, venue.organizationId))) {
-      return true
-    }
-  }
-
-  return false
+  // 3. 🔴 Dueño de ESA organización, no «dueño en algún lado».
+  const venue = await prisma.venue.findUnique({
+    where: { id: venueId },
+    select: { organizationId: true },
+  })
+  return !!venue && (await esDuenoDeLaOrganizacion(staffId, venue.organizationId))
 }
 
 /**
- * ¿Es esta persona DUEÑA de ESTA organización? La única regla para heredar el rol OWNER en una
- * sucursal donde no tiene fila propia.
+ * ¿Es esta persona DUEÑA de ESTA organización? La única regla: su membresía OWNER vigente, de una persona activa. Quien la tiene entra
+ * como OWNER a todas sus sucursales, tenga ahí el puesto que tenga, y abre las pantallas del negocio.
  *
- * 🔴 Antes se calculaba «dueño» sobre TODAS sus sucursales y luego bastaba una membresía activa
- * en la organización destino, con cualquier rol: dueña en A + mesera en B ⇒ token de DUEÑA en B
- * (Codex gpt-6-astra, 24-sep; reproducido contra Postgres). Es la misma regla que ya usa la lista
- * de negocios del dashboard (`auth.dashboard.controller`):
- *   - `StaffOrganization.role = OWNER` ACTIVA en esa organización, o
- *   - cuentas viejas: una sucursal PROPIA y activa con rol OWNER dentro de esa organización.
- * En las dos, quien ya se fue (`leftAt`) no es dueño aunque su membresía siga activa, como en `/auth/status` y en el MCP.
+ * Una ficha OWNER (`StaffVenue`) manda sólo en SU sucursal (founder, 2-ene-2027, hz:0817eb11:D2: cada quien ve y opera lo suyo, como en
+ * Square y Toast). Hasta ese día también contaba la ficha de quien era miembro, y unas puertas decían que sí y otras que no. Las fija todas
+ * juntas `tests/integration/security/una-sola-regla-de-dueno.integration.test.ts`: una puerta nueva se agrega ahí.
  */
 export async function esDuenoDeLaOrganizacion(staffId: string, organizationId: string): Promise<boolean> {
-  const membresia = await prisma.staffOrganization.findUnique({
-    where: { staffId_organizationId: { staffId, organizationId } },
-    select: { isActive: true, role: true, leftAt: true },
-  })
-  if (!membresia?.isActive || membresia.leftAt) return false
-  if (membresia.role === 'OWNER') return true
-
-  const sucursalPropia = await prisma.staffVenue.findFirst({
-    where: { staffId, active: true, role: 'OWNER', venue: { organizationId } },
+  const fila = await prisma.staffOrganization.findFirst({
+    where: { staffId, organizationId, role: 'OWNER', isActive: true, leftAt: null, staff: { active: true } },
     select: { id: true },
   })
-  return sucursalPropia !== null
+  return !!fila
 }
 
 /**
@@ -175,6 +158,21 @@ export async function hasOrganizationAccess(staffId: string, organizationId: str
   })
 
   return membership?.isActive ?? false
+}
+
+/**
+ * Quien ya se había ido de la organización regresa como miembro, igual que quien llega por primera vez: su rol de antes le abriría todas las
+ * sucursales. Va justo antes de volver a prender su membresía.
+ */
+export async function regresaComoMiembro(
+  organizationId: string,
+  staffIds: string[],
+  db: Pick<Prisma.TransactionClient, 'staffOrganization'> = prisma,
+): Promise<void> {
+  await db.staffOrganization.updateMany({
+    where: { staffId: { in: staffIds }, organizationId, OR: [{ isActive: false }, { leftAt: { not: null } }] },
+    data: { role: OrgRole.MEMBER },
+  })
 }
 
 /**

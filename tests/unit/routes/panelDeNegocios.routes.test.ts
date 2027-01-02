@@ -201,12 +201,11 @@ it('sesión de POS, de terminal, de soporte y «Ver como»: 403 en my-businesses
   }
 })
 
-it('/organizations/:orgId/panel: entra el dueño por ficha sin fila de organización; el SUPERADMIN ve todas', async () => {
+it('/organizations/:orgId/panel: la dueña de UNA sucursal no entra (hz:0817eb11:D2); el SUPERADMIN ve todas', async () => {
   sesion = { userId: 'porFicha', orgId: B, venueId: 'b1', role: 'OWNER' }
-  const porFicha = await ver(`/organizations/${B}/panel`)
-  expect(porFicha.status).toBe(200)
-  expect(sucursales(porFicha)).toEqual(['b1']) // sólo la suya
+  await sinCifras(`/organizations/${B}/panel`)
   await sinCifras(`/organizations/${A}/panel`)
+  expect(sucursales(await ver(MIS_NEGOCIOS))).toEqual(['b1']) // la suya, en «Todos mis negocios»
 
   sesion = { userId: 'superadmin', orgId: A, venueId: 'a1', role: 'SUPERADMIN' }
   expect(sucursales(await ver(`/organizations/${B}/panel`))).toEqual(['b1', 'b2'])
@@ -223,20 +222,16 @@ it('/organizations/:orgId/panel: entra el dueño por ficha sin fila de organizac
   await sinCifras(`/organizations/${A}/panel`)
 })
 
-it('la dueña de la organización sin ninguna ficha OWNER: 403 en /organizations/:orgId/panel', async () => {
-  // A propósito: el DASHBOARD tampoco la deja llegar. Si se abre algún día, el cambio va en `sucursalesDelDueno`.
+it('la dueña del negocio, tenga la ficha que tenga, ve todas sus sucursales (hz:0817eb11:D2)', async () => {
   for (const fichas of [[], [{ venueId: 'a1', role: 'ADMIN' }]]) {
     personas.duena.fichas = fichas
-    await sinCifras(`/organizations/${A}/panel`)
-    // `checkOwnerAccess` sí la deja pasar: quien contesta es el panel.
-    expect((await ver(`/organizations/${A}/panel`)).body.message).toBe('Sólo el dueño puede ver el panel de sus negocios')
+    expect(sucursales(await ver(`/organizations/${A}/panel`))).toEqual(['a1', 'a2'])
   }
 })
 
-it('la sesión de POS de un dueño lee /organizations/:orgId/panel, y my-businesses no', async () => {
-  // A propósito: es la puerta de hoy de las rutas de organización.
+it('la sesión de POS de un dueño no lee ninguno de los dos paneles: es de UNA sucursal (hz:0817eb11:D2)', async () => {
   sesion = { userId: 'duena', orgId: A, venueId: 'a1', role: 'OWNER', origen: 'POS' }
-  expect(sucursales(await ver(`/organizations/${A}/panel`))).toEqual(['a1', 'a2'])
+  await sinCifras(`/organizations/${A}/panel`)
   await sinCifras(MIS_NEGOCIOS)
 })
 

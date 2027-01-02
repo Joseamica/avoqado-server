@@ -54,7 +54,7 @@ function ligaDe(aviso: AvisoPorRevisar, slug: string, puede: Destinatario['puede
 /** El mismo bloque en los tres correos; vacío si no hay nada que decir. */
 export function bloqueParaRevisar(
   leido: LoLeido,
-  { sucursales, esDuenoDeTodas, puede, permisosSinLeer }: Omit<Destinatario, 'staffId' | 'email'>,
+  { sucursales, esDuenoDeTodas, puede, permisosSinLeer }: Omit<Destinatario, 'staffId' | 'email' | 'esSuNegocio'>,
 ): BloqueParaRevisar {
   const { items, total, unread } = juntarPorRevisar(leido, sucursales, puede)
   const deVarias = sucursales.length > 1

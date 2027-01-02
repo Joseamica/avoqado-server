@@ -203,6 +203,20 @@ describe('getOrganizationTeam · qué puede hacer quien mira', () => {
     expect(prismaMock.staffVenue.findMany).toHaveBeenCalledTimes(1)
   })
 
+  it('dice quién es Propietario del negocio, aunque su ficha sea menor, y si su cuenta está viva (hz:4ee4657b:D1)', async () => {
+    prismaMock.staff.findMany.mockResolvedValue([
+      persona('duena', [{ venueId: A, role: StaffRole.MANAGER }], OrgRole.OWNER),
+      persona('socia', [{ venueId: A, role: StaffRole.OWNER }]),
+      { ...persona('invitada', [], OrgRole.OWNER), active: false },
+    ] as any)
+    const r = await getOrganizationTeam(ORG, { userId: YO })
+    expect(r.map(m => [m.id, m.orgRole, m.accountActive])).toEqual([
+      ['duena', OrgRole.OWNER, true],
+      ['socia', OrgRole.MEMBER, true],
+      ['invitada', OrgRole.OWNER, false],
+    ])
+  })
+
   it('regresión: sin quien mira (llamada interna) la respuesta no cambia ni consulta de más', async () => {
     prismaMock.staff.findMany.mockResolvedValue([persona('mesero', [{ venueId: A, role: StaffRole.WAITER }])] as any)
     const r = await getOrganizationTeam(ORG)

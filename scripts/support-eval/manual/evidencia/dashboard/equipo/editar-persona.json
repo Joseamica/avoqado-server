@@ -1,19 +1,19 @@
 {
   "pagina": "dashboard/equipo/editar-persona",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "acba073a102fac6893f71090edbc3293f9fa359f",
+  "sourceRef": "95164c92ff064d9c14b7f43a406204642f86a896",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1287,
+      "linea": 1330,
       "cita": "title: t('rh:menu.title', { defaultValue: 'RH' }),"
     },
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 703,
+      "linea": 740,
       "cita": "title: t('rh:menu.people', { defaultValue: 'Personas' }),"
     },
     {
@@ -31,7 +31,7 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/team.json",
-      "linea": 203,
+      "linea": 204,
       "cita": "\"edit\": \"Editar\","
     },
     {
@@ -43,13 +43,13 @@
     {
       "paso": 1,
       "archivo": "src/pages/Team/TeamId.tsx",
-      "linea": 476,
+      "linea": 484,
       "cita": "id=\"member-edit-button\""
     },
     {
       "paso": 2,
       "archivo": "src/pages/Team/components/EditTeamMemberForm.tsx",
-      "linea": 238,
+      "linea": 244,
       "cita": "<Label>{t('edit.role')}</Label>"
     },
     {
@@ -61,7 +61,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Team/components/EditTeamMemberForm.tsx",
-      "linea": 331,
+      "linea": 343,
       "cita": "<Label htmlFor=\"pin\">{t('edit.changePin')}</Label>"
     },
     {
@@ -73,7 +73,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Team/components/EditTeamMemberForm.tsx",
-      "linea": 274,
+      "linea": 286,
       "cita": "{permissionSets.length > 0 && ("
     },
     {
@@ -85,7 +85,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Team/components/EditTeamMemberForm.tsx",
-      "linea": 381,
+      "linea": 393,
       "cita": "{t('edit.saveChanges')}"
     },
     {
@@ -97,7 +97,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Team/components/EditTeamMemberForm.tsx",
-      "linea": 125,
+      "linea": 128,
       "cita": "title: t('edit.memberUpdated'),"
     },
     {
@@ -111,7 +111,7 @@
     {
       "permiso": "teams:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 591
+      "linea": 596
     },
     {
       "permiso": "teams:update",
@@ -121,7 +121,7 @@
     {
       "permiso": "teams:update",
       "archivo": "src/pages/Team/TeamId.tsx",
-      "linea": 451
+      "linea": 459
     },
     {
       "permiso": "teams:delete",
@@ -131,7 +131,7 @@
     {
       "permiso": "teams:delete",
       "archivo": "src/pages/Team/TeamId.tsx",
-      "linea": 487
+      "linea": 495
     },
     {
       "permiso": "teams:update",
@@ -155,7 +155,7 @@
     {
       "ruta": "Baja: texto Desactivar",
       "archivo": "src/locales/es/team.json",
-      "linea": 205
+      "linea": 206
     },
     {
       "ruta": "Baja: la pregunta",
@@ -165,7 +165,7 @@
     {
       "ruta": "Baja: texto de la pregunta",
       "archivo": "src/locales/es/team.json",
-      "linea": 218
+      "linea": 219
     },
     {
       "ruta": "Baja: botón Desactivar de la pregunta",
@@ -180,12 +180,12 @@
     {
       "ruta": "Baja: texto del aviso",
       "archivo": "src/locales/es/team.json",
-      "linea": 241
+      "linea": 242
     },
     {
       "ruta": "Baja: ya no entra y se conserva su historial",
       "archivo": "src/locales/es/team.json",
-      "linea": 219
+      "linea": 220
     },
     {
       "ruta": "Baja: el SERVIDOR le quita el PIN",
@@ -195,7 +195,7 @@
     {
       "ruta": "Baja: también en la ficha",
       "archivo": "src/pages/Team/TeamId.tsx",
-      "linea": 492
+      "linea": 500
     },
     {
       "ruta": "Problema: si regresa, el interruptor de la columna Estado",
@@ -205,22 +205,22 @@
     {
       "ruta": "Problema: texto de la columna Estado",
       "archivo": "src/locales/es/team.json",
-      "linea": 184
+      "linea": 185
     },
     {
       "ruta": "Problema: Eliminar Permanentemente sólo al dueño, en la ficha",
       "archivo": "src/pages/Team/TeamId.tsx",
-      "linea": 333
+      "linea": 341
     },
     {
       "ruta": "Problema: texto Eliminar Permanentemente",
       "archivo": "src/locales/es/team.json",
-      "linea": 206
+      "linea": 207
     },
     {
       "ruta": "Problema: no se puede deshacer",
       "archivo": "src/locales/es/team.json",
-      "linea": 227
+      "linea": 228
     },
     {
       "ruta": "Problema: sin permiso o con rango mayor no sale el botón",
@@ -245,7 +245,17 @@
     {
       "ruta": "Problema: Guardar Cambios apagado sin cambios",
       "archivo": "src/pages/Team/components/EditTeamMemberForm.tsx",
-      "linea": 370
+      "linea": 382
+    },
+    {
+      "ruta": "Problema: quitarle el rol a otro dueño, en Personal del negocio",
+      "archivo": "src/pages/Organization/OrganizationTeam.tsx",
+      "linea": 806
+    },
+    {
+      "ruta": "Problema: botón «Ir a Personal del negocio»",
+      "archivo": "src/pages/Team/components/EditTeamMemberForm.tsx",
+      "linea": 277
     }
   ],
   "aparato": {

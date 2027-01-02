@@ -16,7 +16,7 @@
  *   promotor de PlayTelecom leía la custodia de SIMs (ICCID + nombres de supervisores y
  *   promotores) de TODA la organización. Es la misma familia que el P1 de `tpv-time-entries:write`:
  *   un permiso que ya tienen roles de piso nunca gobierna una lectura administrativa por sí solo.
- * - /export.xlsx: OWNER + SUPERADMIN — exporting full inventory stays admin-only.
+ * - /export.xlsx: dueña de la organización + SUPERADMIN — exporting full inventory stays admin-only.
  * - Org has SERIALIZED_INVENTORY enabled at organization or venue level (checked in controller).
  */
 import { Router, Request, Response, NextFunction } from 'express'
@@ -33,6 +33,7 @@ import {
   exportOrgStockExcel,
   getOrgInventoryByResponsible,
 } from '../../controllers/dashboard/organizationStockControl.controller'
+import { requireOrgOwner } from './organizationConfig.routes'
 import { esSuperadminReal } from '../../services/access/rolVigente'
 import { esSuperadminDeLaSesion } from '../../services/access/rolVigente'
 
@@ -118,7 +119,6 @@ export function requireOrgRole(allowedRoles: StaffRole[], forbiddenMessage: stri
 
 export const ORG_STOCK_READER_ROLES: StaffRole[] = [StaffRole.OWNER, StaffRole.ADMIN, StaffRole.MANAGER]
 
-const requireOrgOwner = requireOrgRole([StaffRole.OWNER], 'Solo los propietarios del negocio pueden ver esta sección')
 /** Gate de ROL de las lecturas org-wide: dueños, administradores y supervisores. */
 export const requireOrgStockRole = requireOrgRole(
   ORG_STOCK_READER_ROLES,
