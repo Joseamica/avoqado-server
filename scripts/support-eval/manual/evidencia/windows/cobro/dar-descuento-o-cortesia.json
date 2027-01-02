@@ -767,6 +767,36 @@
       "ruta": "hz:2eb4740a:D15: «Aplicados» lo avisa antes de quitar",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/RebajaFija.kt",
       "linea": 20
+    },
+    {
+      "ruta": "hz:2d85d6fc:D27: un descuento de un producto pide el PIN al tocarlo",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 3226
+    },
+    {
+      "ruta": "hz:2d85d6fc:D27: «Cobrar» pide el PIN de un producto que ya estaba en el carrito",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 3246
+    },
+    {
+      "ruta": "hz:2d85d6fc:D27: aviso en «Pagar después» y en el saldo de tarjeta",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 866
+    },
+    {
+      "ruta": "hz:2d85d6fc:D27: aviso sin red y con el PIN apagado",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 870
+    },
+    {
+      "ruta": "hz:2d85d6fc:D27: el cobro cancelado suelta el PIN gastado",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 2256
+    },
+    {
+      "ruta": "hz:2d85d6fc:D27: el SERVIDOR no registra la venta sin permiso ni PIN",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 1712
     }
   ],
   "aparato": {
