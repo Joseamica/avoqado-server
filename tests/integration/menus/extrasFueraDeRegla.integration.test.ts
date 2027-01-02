@@ -1,9 +1,9 @@
 /**
  * hz:5fad4f26:D13 contra Postgres REAL: los límites de los grupos de extras al crear la venta. Caso de la tarjeta: «Flautas» con
  * «Salsas» (máximo 1) y «Tortilla» (obligatoria, mínimo 1); la CAJERA manda «Verde» y «Roja».
- * - Una TPV que ENTIENDA el rechazo (todavía no existe; aquí, `TPV_QUE_ENTIENDE_EL_RECHAZO_DE_EXTRAS`): 400 EXTRAS_FUERA_DE_REGLA y
+ * - Una TPV que ENTIENDA el rechazo (desde la 2.23.0, `TPV_QUE_ENTIENDE_EL_RECHAZO_DE_EXTRAS`): 400 EXTRAS_FUERA_DE_REGLA y
  *   no se crea la orden.
- * - Las TPV de hoy (2.14.0 a 2.22.5: 123 a 138; founder, 2-dic, «A»), una TPV vieja (122) o el POS de ANDROID (`/mobile`, en línea o de la cola): la venta se crea como llegó y queda
+ * - Las TPV 2.14.0 a 2.22.6 (123 a 139; founder, 2-dic, «A»), una más vieja (122) o el POS de ANDROID (`/mobile`, en línea o de la cola): la venta se crea como llegó y queda
  *   `VENTA_EXTRAS_FUERA_DE_REGLA` en la bitácora, en la misma transacción, sin `staffId`.
  * - Dentro de los límites: nada cambia. La consulta de ligas y reglas (SQL crudo) corre de verdad aquí.
  *
