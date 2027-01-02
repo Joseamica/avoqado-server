@@ -5,6 +5,7 @@
  *
  *   ./scripts/avq-verify.sh avoqado-server npx jest --selectProjects=integration --runInBand --testPathPattern registroDeDuenaDiceLaVerdad --ci
  */
+import bcrypt from 'bcryptjs'
 import express from 'express'
 import request from 'supertest'
 import { OrgRole, StaffRole } from '@prisma/client'
@@ -13,6 +14,7 @@ import { getUserAccess } from '@/services/access/access.service'
 import { esSupervisorOMasDeLaOrganizacion } from '@/services/access/supervisorDeLaOrganizacion'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { hardDeleteTeamMember, removeTeamMember } from '@/services/dashboard/team.dashboard.service'
+import { acceptInvitation } from '@/services/invitation.service'
 import { processTeamInvites } from '@/services/onboarding/venueCreation.service'
 import { esDuenoDeLaOrganizacion } from '@/services/staffOrganization.service'
 import prisma from '@/utils/prismaClient'
@@ -207,6 +209,33 @@ describe('cambiarle el puesto en el equipo del negocio', () => {
     const [duena, admin] = [await persona(n), await persona(n, { org: OrgRole.ADMIN, puesto: StaffRole.ADMIN })]
     await prisma.staffOrganization.create({ data: { staffId: admin, organizationId: otro.orgId, role: OrgRole.ADMIN } })
     expect((await cambiar('role', n.orgId, duena, admin, { role: 'WAITER' })).status).toBe(200)
+    expect(await registroDe(admin, otro.orgId)).toMatchObject({ role: OrgRole.ADMIN })
+  })
+
+  // Volver con un puesto menor es otra forma de bajarla: su registro ADMIN no puede revivir con la ficha nueva.
+  it.each([
+    ['🔴 dada de baja y regresa de Mesera', false, StaffRole.WAITER, OrgRole.MEMBER],
+    ['dada de baja y regresa de Administradora', false, StaffRole.ADMIN, OrgRole.ADMIN],
+    ['sigue activa y la invitan de Mesera', true, StaffRole.WAITER, OrgRole.ADMIN],
+  ])('la invitan otra vez: %s', async (_caso, activa, puesto, queda) => {
+    const [n, otro] = [await negocio(), await negocio()]
+    const [duena, admin] = [await persona(n), await persona(n, { org: OrgRole.ADMIN, puesto: StaffRole.ADMIN })]
+    await prisma.staffOrganization.create({ data: { staffId: admin, organizationId: otro.orgId, role: OrgRole.ADMIN } })
+    const password = 'Zorro-verde-42'
+    const { email } = await prisma.staff.update({ where: { id: admin }, data: { password: await bcrypt.hash(password, 4) } })
+    if (!activa) expect((await cambiar('status', n.orgId, duena, admin, { active: false })).status).toBe(200)
+    const { token } = await prisma.invitation.create({
+      data: {
+        email,
+        role: puesto,
+        organizationId: n.orgId,
+        venueId: n.norte,
+        invitedById: duena,
+        expiresAt: new Date(Date.now() + 86_400_000),
+      },
+    })
+    await acceptInvitation(token, { password })
+    expect(await registroDe(admin, n.orgId)).toMatchObject({ role: queda, isActive: true })
     expect(await registroDe(admin, otro.orgId)).toMatchObject({ role: OrgRole.ADMIN })
   })
 })
