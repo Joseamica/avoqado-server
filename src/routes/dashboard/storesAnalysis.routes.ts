@@ -20,6 +20,7 @@ import { moduleService, MODULE_CODES } from '../../services/modules/module.servi
 import * as salesGoalService from '../../services/dashboard/commission/sales-goal.service'
 import * as goalResolutionService from '../../services/dashboard/commission/goal-resolution.service'
 import prisma from '../../utils/prismaClient'
+import { puedeLeerLoDeTodaLaOrg } from '@/services/access/duenoDeEstaOrganizacion'
 import { logAction } from '../../services/dashboard/activity-log.service'
 import { resolveStoresAnalysisVenueIds } from '../../services/organization-dashboard/storesAnalysisScope.service'
 import * as supervisorSalesExportService from '../../services/organization-dashboard/supervisorSalesExport.service'
@@ -818,7 +819,6 @@ router.get('/zones', lecturaDeLaCadena, async (req: Request, res: Response, next
 router.get('/team', lecturaDeLaCadena, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
-    const userId = (req as any).authContext?.userId
     const scope = (req.query.scope as string) || 'venue'
     const orgId = await getOrgIdFromVenue(venueId)
 
@@ -830,21 +830,8 @@ router.get('/team', lecturaDeLaCadena, async (req: Request, res: Response, next:
       })
     }
 
-    // Check if the requesting user is an org-level OWNER
-    const staffOrg = await prisma.staffOrganization.findFirst({
-      // 🔴 Membresía ACTIVA: un dueño dado de baja no ve el personal (Codex, 24-sep).
-      where: { staffId: userId, organizationId: orgId, isActive: true },
-      select: { role: true },
-    })
-    const isOrgOwner = staffOrg?.role === 'OWNER'
-
-    // Also check venue-level role (OWNER or SUPERADMIN see all).
-    // 🔴 El rol RESUELTO para ESTE negocio (`req.access`, de verifyAccess), no el del token: con el
-    // token de otra organización, una mesera de aquí veía correos y teléfonos de todo el personal.
-    const venueRole = (req as any).access?.role
-    const isVenueOwner = venueRole === 'OWNER' || venueRole === 'SUPERADMIN'
-
-    const canViewAllOrgStaff = isOrgOwner || isVenueOwner
+    // Correos y teléfonos de TODO el personal: la dueña de la organización, no la de una sucursal (hz:0817eb11:D2).
+    const canViewAllOrgStaff = await puedeLeerLoDeTodaLaOrg((req as any).authContext, orgId)
     const showAllOrgStaff = canViewAllOrgStaff && scope === 'org'
 
     let staffOrgs
@@ -964,6 +951,14 @@ router.post('/admin/reset-password/:userId', whiteLabelAccess, async (req: Reque
         error: 'not_found',
         message: 'No se encontró el negocio de esta sucursal',
       })
+    }
+
+    // La dueña de UNA sucursal, sólo a quien trabaja en ella (hz:0817eb11:D2).
+    if (
+      !(await puedeLeerLoDeTodaLaOrg(authContext, orgId)) &&
+      !(await prisma.staffVenue.findFirst({ where: { staffId: userId, venueId, active: true }, select: { id: true } }))
+    ) {
+      return res.status(403).json({ success: false, error: 'forbidden', message: 'Esa persona no trabaja en esta sucursal.' })
     }
 
     // La bitácora la escribe el servicio (organización y esta sucursal).
@@ -1641,6 +1636,20 @@ const requireOwnerPlus = (req: Request, res: Response, next: NextFunction) => {
 }
 
 const orgAttendanceAccess = [authenticateTokenMiddleware, verifyAccess({ requireWhiteLabel: true }), requireOwnerPlus]
+/** Leer lo de TODAS las sucursales: como en su puerta gemela `/organizations/:orgId/…`, la dueña del negocio y no la de una (hz:0817eb11:D2). */
+const soloLaDuenaDelNegocioLee = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { authContext } = req as any
+    const orgId = await getOrgIdFromVenue(req.params.venueId || authContext?.venueId)
+    if (orgId && !(await puedeLeerLoDeTodaLaOrg(authContext, orgId))) {
+      return res.status(403).json({ message: 'Sólo el Propietario del negocio puede ver esta información.' })
+    }
+    next()
+  } catch (error) {
+    next(error)
+  }
+}
+const orgAttendanceReadAccess = [...orgAttendanceAccess, soloLaDuenaDelNegocioLee]
 // 🔴 Escribir la config de checador/terminales de la org (aplica a TODAS sus sucursales): además, sólo el dueño de la ORG.
 const orgAttendanceWriteAccess = [...orgAttendanceAccess, soloElDuenoDeLaOrgCambia('ORG_ATTENDANCE_CONFIG')]
 
@@ -1648,7 +1657,7 @@ const orgAttendanceWriteAccess = [...orgAttendanceAccess, soloElDuenoDeLaOrgCamb
  * GET /dashboard/venues/:venueId/stores-analysis/org-attendance-config
  * Returns: Org-level attendance config (or null if not set)
  */
-router.get('/org-attendance-config', orgAttendanceAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/org-attendance-config', orgAttendanceReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -1744,7 +1753,7 @@ router.delete('/org-attendance-config', orgAttendanceWriteAccess, async (req: Re
  * GET /dashboard/venues/:venueId/stores-analysis/org-tpv-defaults
  * Returns: Full TpvSettings JSON for the org (or null if not set)
  */
-router.get('/org-tpv-defaults', orgAttendanceAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/org-tpv-defaults', orgAttendanceReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)
@@ -1798,7 +1807,7 @@ router.put(
  * GET /dashboard/venues/:venueId/stores-analysis/org-tpv-defaults/stats
  * Returns: Terminal counts per venue in the org
  */
-router.get('/org-tpv-defaults/stats', orgAttendanceAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/org-tpv-defaults/stats', orgAttendanceReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const orgId = await getOrgIdFromVenue(venueId)

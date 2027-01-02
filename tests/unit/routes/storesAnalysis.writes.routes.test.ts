@@ -1283,11 +1283,12 @@ describe('PUT org-tpv-defaults — sólo el dueño de la organización (las dos 
     it.each([
       ['GET', ''],
       ['GET', '/stats'],
-    ])('regresión: leer (%s%s) sigue abierto al dueño de una sucursal', async (_m, sufijo) => {
-      const res = await request(makeApp()).get(`${ruta}${sufijo}`).set(como('dueno-suc'))
+    ])('leer (%s%s): la dueña del negocio sí, la de una sucursal no (hz:0817eb11:D2)', async (_m, sufijo) => {
+      expect((await request(makeApp()).get(`${ruta}${sufijo}`).set(como('dueno-suc'))).status).toBe(403)
+      expect(sufijo ? contar : leer).not.toHaveBeenCalled()
 
-      expect(res.status).toBe(200)
-      expect(sufijo ? contar : leer).toHaveBeenCalledWith(ORG)
+      expect((await request(makeApp()).get(`${ruta}${sufijo}`).set(como('dueno-org'))).status).toBe(200)
+      expect(sufijo ? contar : leer).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -1303,7 +1304,7 @@ describe('PUT org-tpv-defaults — sólo el dueño de la organización (las dos 
 
     expect(prismaMock.staffOrganization.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { staffId: 'dueno-suc', organizationId: ORG, isActive: true, role: 'OWNER', staff: { active: true } },
+        where: { staffId: 'dueno-suc', organizationId: ORG, role: 'OWNER', isActive: true, leftAt: null, staff: { active: true } },
       }),
     )
   })
@@ -1383,10 +1384,12 @@ describe('PUT/DELETE org-attendance-config — sólo el dueño de la organizaci�
   it.each([
     ['la puerta de la sucursal', `${BASE}/org-attendance-config`],
     ['la puerta de la organización', `${ORG_BASE}/org-attendance-config`],
-  ])('regresión: leer por %s sigue abierto al dueño de una sucursal', async (_l, ruta) => {
-    const res = await request(makeApp()).get(ruta).set(como('dueno-suc'))
+  ])('leer por %s: la dueña del negocio sí, la de una sucursal no (hz:0817eb11:D2)', async (_l, ruta) => {
+    const deUna = await request(makeApp()).get(ruta).set(como('dueno-suc'))
+    expect([deUna.status, deUna.body.message]).toEqual([403, 'Sólo el Propietario del negocio puede ver esta información.'])
+    expect(leer).not.toHaveBeenCalled()
 
-    expect(res.status).toBe(200)
-    expect(leer).toHaveBeenCalledWith(ORG)
+    expect((await request(makeApp()).get(ruta).set(como('dueno-org'))).status).toBe(200)
+    expect(leer).toHaveBeenCalledTimes(1)
   })
 })

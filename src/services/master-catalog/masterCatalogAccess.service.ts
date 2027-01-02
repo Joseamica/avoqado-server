@@ -1,5 +1,6 @@
 import { ModuleScope, OrgRole, Prisma, StaffRole } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
+import { registroQueCuenta } from '../access/registroQueCuenta'
 import {
   type CatalogActor,
   type MasterCatalogAccess,
@@ -127,7 +128,7 @@ async function resolvePrincipal(
     select: {
       active: true,
       organizations: {
-        where: { organizationId, isActive: true, leftAt: null },
+        where: { organizationId, isActive: true, leftAt: null, ...registroQueCuenta(organizationId) },
         select: { role: true, isActive: true, leftAt: true },
         take: 1,
       },

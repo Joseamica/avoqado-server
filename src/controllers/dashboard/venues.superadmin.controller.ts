@@ -21,6 +21,7 @@ import {
 } from '../../services/dashboard/staffPay/participacion'
 import { PresupuestoDeEspera, tomarCandado } from '../../utils/esperaDeCandados'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
+import { regresaComoMiembro } from '../../services/staffOrganization.service'
 import {
   bulkCreateVenues as bulkCreateVenuesService,
   ValidationError as BulkValidationError,
@@ -241,15 +242,7 @@ export async function transferVenue(req: Request, res: Response, next: NextFunct
         })
 
         // 6. Ensure each staff member has a StaffOrganization in the target org
-        // Quien ya se había ido vuelve como miembro, igual que quien llega por primera vez: su rol de antes le abriría todas las sucursales.
-        await tx.staffOrganization.updateMany({
-          where: {
-            staffId: { in: staffIds },
-            organizationId: targetOrganizationId,
-            OR: [{ isActive: false }, { leftAt: { not: null } }],
-          },
-          data: { role: 'MEMBER' },
-        })
+        await regresaComoMiembro(targetOrganizationId as string, staffIds, tx)
         for (const staffId of staffIds) {
           await tx.staffOrganization.upsert({
             where: {
@@ -272,6 +265,32 @@ export async function transferVenue(req: Request, res: Response, next: NextFunct
           })
         }
 
+        // 6b. Si el negocio que la recibe no tiene dueña, lo es la del negocio de antes que trabaja en esta sucursal: su ficha de
+        // Propietario ya no le abre el negocio, y nadie más podría (hz:0817eb11:D2).
+        let tieneDuena = true
+        const duenaVigente = { role: 'OWNER', isActive: true, leftAt: null, staff: { active: true } } as const
+        if (
+          !(await tx.staffOrganization.findFirst({
+            where: { organizationId: targetOrganizationId, ...duenaVigente },
+            select: { id: true },
+          }))
+        ) {
+          const suyasDeAntes = await tx.staffOrganization.findMany({
+            where: {
+              organizationId: fromOrganizationId,
+              ...duenaVigente,
+              staff: { active: true, venues: { some: { venueId, active: true } } },
+            },
+            select: { staffId: true },
+            take: staffIds.length, // una por persona y organización (llave única)
+          })
+          await tx.staffOrganization.updateMany({
+            where: { organizationId: targetOrganizationId, staffId: { in: suyasDeAntes.map(d => d.staffId) } },
+            data: { role: 'OWNER' },
+          })
+          tieneDuena = suyasDeAntes.length > 0
+        }
+
         // 7. La marca del destino y el negocio tal como quedó DENTRO de la transacción (la respuesta no relee después).
         const destino = await tx.organization.findUniqueOrThrow({
           where: { id: targetOrganizationId },
@@ -292,6 +311,7 @@ export async function transferVenue(req: Request, res: Response, next: NextFunct
           toOrganizationId: targetOrganizationId as string,
           staffMembersUpdated: staffIds.length,
           ivaMixtoDestino: destino.ivaMixtoAlgunaVez,
+          targetHasOwner: tieneDuena,
           venue: updatedVenue,
         }
       },
@@ -323,6 +343,7 @@ export async function transferVenue(req: Request, res: Response, next: NextFunct
         invitationsMoved: resultado.invitationsMoved,
         invitationsRevoked: resultado.invitationsRevoked,
         ivaMixtoDestino: resultado.ivaMixtoDestino,
+        targetHasOwner: resultado.targetHasOwner,
       },
     })
 
@@ -331,6 +352,8 @@ export async function transferVenue(req: Request, res: Response, next: NextFunct
       message: `Venue "${venue.name}" transferred from "${sourceOrgName}" to "${targetOrg.name}"`,
       venue: resultado.venue,
       staffMembersUpdated: resultado.staffMembersUpdated,
+      // Sin dueña, nadie abre las pantallas del negocio hasta que SOPORTE la asigne.
+      targetHasOwner: resultado.targetHasOwner,
     })
   } catch (error) {
     try {

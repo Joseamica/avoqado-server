@@ -221,6 +221,45 @@ it('quien ya se había ido de la organización nueva vuelve a ella con su sucurs
   expect(await esDuenoDeLaOrganizacion(duena, B)).toBe(true)
 })
 
+// La ficha de Propietario ya no basta para mandar en el negocio (hz:0817eb11:D2): sin esto, el destino recién creado se quedaba sin dueña.
+describe('de quién es el negocio que recibe la sucursal', () => {
+  const esDuenaDe = (staffId: string, organizationId: string) => esDuenoDeLaOrganizacion(staffId, organizationId)
+  const otraDuena = async (organizationId: string, activa = true) => {
+    const { id } = await prisma.staff.create({ data: { email: correo(), firstName: 'P', lastName: 'X', active: activa } })
+    await prisma.staffOrganization.create({ data: { staffId: id, organizationId, role: OrgRole.OWNER } })
+  }
+
+  it('🔴 no tenía dueña: lo es la del negocio de antes', async () => {
+    const { A, B, principal, duena } = await escenario()
+    expect(await trasladar(principal, B)).toMatchObject({ status: 200, body: { targetHasOwner: true } })
+    expect([await esDuenaDe(duena, A), await esDuenaDe(duena, B)]).toEqual([true, true])
+  })
+
+  it('sólo tenía una invitada que no ha aceptado: también', async () => {
+    const { B, principal, duena } = await escenario()
+    await otraDuena(B, false)
+    expect(await trasladar(principal, B)).toMatchObject(LISTO)
+    expect(await esDuenaDe(duena, B)).toBe(true)
+  })
+
+  it('🔴 ya tenía dueña: la que llega conserva su sucursal y no manda en las demás', async () => {
+    const { B, principal, duena } = await escenario()
+    await otraDuena(B)
+    expect(await trasladar(principal, B)).toMatchObject(LISTO)
+    expect(await esDuenaDe(duena, B)).toBe(false)
+    expect(await accesos((await prisma.staff.findUniqueOrThrow({ where: { id: duena } })).email!)).toEqual([principal])
+  })
+
+  it('la dueña de UNA sucursal no se vuelve dueña del negocio nuevo; si nadie lo es, SOPORTE se entera', async () => {
+    const { B, principal, duena } = await escenario()
+    await prisma.staffVenue.updateMany({ where: { staffId: duena, venueId: principal }, data: { active: false } })
+    const { id: socia } = await prisma.staff.create({ data: { email: correo(), firstName: 'P', lastName: 'X' } })
+    await prisma.staffVenue.create({ data: { staffId: socia, venueId: principal, role: StaffRole.OWNER } })
+    expect(await trasladar(principal, B)).toMatchObject({ status: 200, body: { targetHasOwner: false } })
+    expect([await esDuenaDe(socia, B), await esDuenaDe(duena, B)]).toEqual([false, false])
+  })
+})
+
 it.each([
   ['se fue', { isActive: false, leftAt: new Date() }, OrgRole.MEMBER],
   ['se fue, con la membresía todavía activa', { isActive: true, leftAt: new Date() }, OrgRole.MEMBER],

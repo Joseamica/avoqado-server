@@ -101,7 +101,7 @@ describe('🔴 el DUEÑO de la organización sin ficha en el local (hz:34572469:
     prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'so-1' } as never)
     await expect(assertPaymentActivationAccess('venue-1', 'duena', 'OWNER')).resolves.toEqual({ organizationId: 'org-1' })
     expect(prismaMock.staffOrganization.findFirst).toHaveBeenCalledWith({
-      where: { staffId: 'duena', organizationId: 'org-1', isActive: true, role: 'OWNER', staff: { active: true } },
+      where: { staffId: 'duena', organizationId: 'org-1', role: 'OWNER', isActive: true, leftAt: null, staff: { active: true } },
       select: { id: true },
     })
     expect(logAction).not.toHaveBeenCalled()

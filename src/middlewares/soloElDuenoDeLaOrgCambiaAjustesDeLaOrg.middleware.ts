@@ -12,7 +12,7 @@
 // (OWNER en esa sucursal) y la de la org con el `requireOrgOwner` de `organizationConfig.routes`, que acepta ser
 // OWNER de CUALQUIER sucursal. Ahora pasa sólo `esDuenoDeEstaOrganizacionOSuperadmin` (fila ACTIVA de dueño de ESTA
 // org, de una persona activa, o un superadmin de verdad). Va sólo en esas escrituras: los guardias anchos los usan
-// muchas otras rutas, y ampliarlo es otra decisión. Leer (GET y /stats) sigue como estaba.
+// muchas otras rutas, y ampliarlo es otra decisión. Leerlos, desde hz:0817eb11:D2, también sólo la dueña del negocio.
 //   · ORG_TEAM (hz:4f44541a:D4) — «Usuarios» de la organización (`/organizations/:orgId/team/*`): PIN, puesto, estado,
 //     sucursales, número de empleado, enlace de contraseña y actividad, que escriben las fichas de la persona en TODAS
 //     las sucursales. Aquí también la LISTA (`GET /team`), porque trae los PIN de todas las fichas.

@@ -86,6 +86,7 @@ describe('transferVenue — un bloqueo mutuo (40P01) repite la transacción comp
     prismaMock.venuePaymentConfig.findUnique.mockResolvedValue(null)
     prismaMock.documentRequestVenueLink.findFirst.mockResolvedValue(null)
     prismaMock.staffVenue.findMany.mockResolvedValueOnce([{ staffId: 's2' }, { staffId: 's3' }]).mockResolvedValueOnce([{ staffId: 's2' }])
+    prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'duena-del-destino' })
     // Canceladas y movidas, en ese orden: el primer intento encontró más que el segundo.
     for (const count of [4, 5, 0, 1]) prismaMock.invitation.updateMany.mockResolvedValueOnce({ count })
     prismaMock.organization.findUniqueOrThrow.mockResolvedValue({ ivaMixtoAlgunaVez: false })

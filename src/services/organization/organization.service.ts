@@ -17,7 +17,7 @@ import { logAction } from '../dashboard/activity-log.service'
 import { ajusteDeEncargos, encargosDeSucursales, sumarEncargos } from '../dashboard/salesSummaryCobradoPorAdelantado'
 import { NotFoundError } from '../../errors/AppError'
 import { CAMPOS_EDITABLES_DE_ORGANIZACION } from '../../schemas/organization.schema'
-import { Prisma, VenueStatus, TransactionStatus, VenueOperationalRole, OrderStatus, PaymentType, StaffRole } from '@prisma/client'
+import { Prisma, OrgRole, VenueStatus, TransactionStatus, VenueOperationalRole, OrderStatus, PaymentType, StaffRole } from '@prisma/client'
 import { SIN_ALMACENES } from '../venueSalesGuard'
 import {
   accionesSobreMiembro,
@@ -124,6 +124,10 @@ export interface OrganizationTeamMember {
   // Free-text identifier the org sets per staff (used by white-label orgs like
   // PlayTelecom that assign internal employee numbers). Null when unset.
   employeeCode: string | null
+  // Su registro en el negocio y si su cuenta está viva, con los nombres de la lista de «Usuarios» (`organizationConfig.routes.ts`):
+  // con ellos el panel enseña quién es Propietario del negocio y le ofrece «Cambiar rol» (hz:4ee4657b:D1).
+  orgRole?: OrgRole
+  accountActive: boolean
   venues: Array<
     {
       venueId: string
@@ -1176,7 +1180,7 @@ export async function getOrganizationTeam(
       phone: true,
       employeeCode: true,
       createdAt: true,
-      // Su rango con sus cargos (dueña de la org, superadmin), como `rolEfectivo`: sólo para decidir los botones, no se devuelve.
+      // Su rango con sus cargos (dueña de la org, superadmin), como `rolEfectivo`. El cargo de plataforma (`_count`) no se devuelve.
       active: true,
       organizations: { where: { organizationId: orgId }, select: { role: true, isActive: true } },
       _count: { select: { venues: { where: FILA_DE_SUPERADMIN } } },
@@ -1231,6 +1235,8 @@ export async function getOrganizationTeam(
       phone: member.phone,
       employeeCode: member.employeeCode,
       createdAt: member.createdAt,
+      orgRole: member.organizations?.[0]?.role,
+      accountActive: member.active,
       venues: member.venues.map(v => ({
         venueId: v.venueId,
         venueName: v.venue.name,

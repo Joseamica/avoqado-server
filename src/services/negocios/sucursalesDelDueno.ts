@@ -5,6 +5,7 @@
 import type { Prisma, VenueStatus } from '@prisma/client'
 import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { REAL_VENUE_SQL, VENUE_HAS_MONEY_SQL } from '@/services/crm/realVenueSql'
+import { esDuenoDeLaOrganizacion } from '@/services/staffOrganization.service'
 import { SIN_ALMACENES } from '@/services/venueSalesGuard'
 import prisma from '@/utils/prismaClient'
 import { zonaDelCalculo } from '@/utils/sanitizeTimezone'
@@ -26,20 +27,9 @@ export interface BusinessPanel {
   organizations: { id: string; name: string }[]
 }
 
-/**
- * La regla del login, en un solo lugar: organizaciones con OWNER; si no hay ninguna, las de sus fichas OWNER donde su membresía sigue
- * activa (las que `esDuenoDeLaOrganizacion` acepta). `organizations` son sus membresías ACTIVAS y `venues` sus fichas ACTIVAS.
- */
-export function organizacionesDelDueno(
-  organizations: { organizationId: string; role: string }[],
-  venues: { role: string; venue: { organizationId: string } }[],
-): string[] {
-  const conOwner = organizations.filter(o => o.role === 'OWNER').map(o => o.organizationId)
-  if (conOwner.length > 0) return conOwner
-
-  const activas = new Set(organizations.map(o => o.organizationId))
-  const deSusFichas = new Set(venues.filter(v => v.role === 'OWNER').map(v => v.venue.organizationId))
-  return [...deSusFichas].filter(id => activas.has(id))
+/** Los negocios de los que es dueña: la regla de `esDuenoDeLaOrganizacion` sobre sus membresías VIGENTES, ya leídas. */
+export function organizacionesDelDueno(organizations: { organizationId: string; role: string }[]): string[] {
+  return organizations.filter(o => o.role === 'OWNER').map(o => o.organizationId)
 }
 
 export async function leerSucursales(where: Prisma.VenueWhereInput): Promise<SucursalDelPanel[]> {
@@ -65,24 +55,21 @@ export async function leerSucursales(where: Prisma.VenueWhereInput): Promise<Suc
   }))
 }
 
-/** Sólo donde es dueño; sin almacenes; activas, suspendidas y cerradas. Vacío si su sesión no es de dueño. */
+/** Todas las de sus negocios y, sueltas, las que tienen su ficha OWNER; sin almacenes; activas, suspendidas y cerradas. */
 export async function sucursalesDelDueno(staffId: string): Promise<SucursalDelPanel[]> {
   // Las mismas filas con las que `/auth/status` decide el rol de la sesión.
   const staff = await prisma.staff.findUnique({
     where: { id: staffId, active: true },
     select: {
       organizations: { where: { isActive: true, leftAt: null }, select: { organizationId: true, role: true } },
-      venues: { where: { active: true }, select: { role: true, venueId: true, venue: { select: { organizationId: true } } } },
+      venues: { where: { active: true }, select: { role: true, venueId: true } },
     },
   })
   if (!staff || staff.venues.some(v => v.role === 'SUPERADMIN')) return []
-  const propias = staff.venues.filter(v => v.role === 'OWNER').map(v => v.venueId)
-  if (propias.length === 0) return []
-
-  // Una ficha OWNER fuera de esas organizaciones suma sólo esa sucursal.
-  return leerSucursales({
-    OR: [{ organizationId: { in: organizacionesDelDueno(staff.organizations, staff.venues) } }, { id: { in: propias } }],
-  })
+  const negocios = organizacionesDelDueno(staff.organizations)
+  const sueltas = staff.venues.filter(v => v.role === 'OWNER').map(v => v.venueId)
+  if (negocios.length === 0 && sueltas.length === 0) return []
+  return leerSucursales({ OR: [{ organizationId: { in: negocios } }, { id: { in: sueltas } }] })
 }
 
 /** Todas las de una organización, sin almacenes: para el SUPERADMIN. Quien llama ya comprobó que lo es. */
@@ -113,5 +100,7 @@ export async function panelDeLaSesion(staffId: string, organizacionesConMarcaBla
   if (yaVendieron.length < 2) return { entry: null, organizations }
 
   const [organizationId, ...otras] = new Set(yaVendieron.map(v => v.organizationId))
-  return { entry: otras.length > 0 ? { kind: 'ALL' } : { kind: 'ORGANIZATION', organizationId }, organizations }
+  // Dueña de dos sucursales de un negocio ajeno: las ve juntas, pero la pantalla del negocio no es suya (hz:0817eb11:D2).
+  const esSuNegocio = otras.length === 0 && (await esDuenoDeLaOrganizacion(staffId, organizationId))
+  return { entry: esSuNegocio ? { kind: 'ORGANIZATION', organizationId } : { kind: 'ALL' }, organizations }
 }

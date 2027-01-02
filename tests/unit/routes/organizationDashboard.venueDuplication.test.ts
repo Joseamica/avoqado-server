@@ -101,7 +101,7 @@ describe('POST venue-duplication', () => {
   })
 
   it('un dueño de OTRA organización → 403', async () => {
-    const res = await post('dueno', 'OWNER', BODY, 'org-b')
+    const res = await post('dueno-de-b', 'OWNER', BODY, 'org-b')
     expect(res.status).toBe(403)
     expect(duplicateVenueMock).not.toHaveBeenCalled()
   })
