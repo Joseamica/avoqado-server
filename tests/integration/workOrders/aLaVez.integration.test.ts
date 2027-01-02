@@ -1,14 +1,13 @@
 import { randomUUID } from 'crypto'
 import { Prisma, PrismaClient } from '@prisma/client'
 import { autofacturaController } from '@/controllers/public/cfdi.public.controller'
-import { buildWatchdogSql } from '@/jobs/money-integrity-watchdog.job'
 import { updateCustomerMetrics } from '@/services/dashboard/customer.dashboard.service'
 import { createManualPayment } from '@/services/dashboard/manualPayment.service'
 import { issueGlobalForEmisor } from '@/services/fiscal/cfdiGlobal.service'
 import { resolveFiscalProvider } from '@/services/fiscal/fiscalProvider.factory'
 import { closeSession, openSession } from '@/services/mobile/cash-drawer.mobile.service'
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
-import { abrirCasosDelVigilante, type CandidatoDelVigilante } from '@/services/moneyCases/casosDelVigilante'
+import { abrirCasosDelVigilante } from '@/services/moneyCases/casosDelVigilante'
 import * as listaDeLaTerminal from '@/services/tpv/cuentasPorCobrar.service'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { abonar, mandarALaTerminal, quitarDeLaTerminal } from '@/services/workOrders/abonar.service'
@@ -24,10 +23,18 @@ import { fichaDe } from '@/services/workOrders/vista'
 import prisma from '@/utils/prismaClient'
 import { esperarBloqueado, formadas } from '../../__helpers__/candadosDePostgres'
 import { loQueNoCuadra, segunLaBase } from '../../__helpers__/cuadreDeEncargos'
-import { alta, borrador, escenarioDeEncargos, pieza } from '../../__helpers__/encargos'
+import { alta, borrador, escenarioDeEncargos, insiste, pieza } from '../../__helpers__/encargos'
 import { encenderIvaPorProducto } from '../../__helpers__/iva-por-producto'
 import { xmlDeLaFila } from '../../__helpers__/xml-del-pac'
+import { delVigilante } from '../../__helpers__/vigilante'
 
+// Cada par ocupa varias conexiones mientras espera. Sin decir cuántas, son las que salgan de los procesadores de la máquina: con 3 no alcanza.
+jest.mock('@/utils/prismaClient', () => {
+  const url = new URL(process.env.DATABASE_URL!)
+  url.searchParams.set('connection_limit', '20')
+  process.env.DATABASE_URL = url.toString()
+  return jest.requireActual('@/utils/prismaClient')
+})
 jest.mock('@/communication/sockets/managers/socketManager', () => {
   const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn(), broadcastToUser: jest.fn() }
   return { __esModule: true, default: sm, socketManager: sm }
@@ -353,14 +360,6 @@ describe('Encargos: dos a la vez', () => {
     ...{ staffId, verCostos: false, verLiga: true },
     ...{ cobrar: true, sacarEfectivo: true, fiar: true, devolver: true, facturar: true },
   })
-  /** Con otras sucursales cobrando al mismo tiempo sí sale «Vuelve a intentarlo»: la persona vuelve a tocar, y es la misma petición. */
-  const insiste =
-    (hace: () => Promise<unknown>, veces = 5) =>
-    (): Promise<unknown> =>
-      hace().catch(e => {
-        if (e.code !== 'PAYMENT_RETRY_REQUIRED' || !veces) throw e
-        return insiste(hace, veces - 1)()
-      })
   type Encargo = Pick<Ventana, 'id' | 'token' | 'llave'>
   const ventana = async (m: Mundo, e: Encargo, staffId: string): Promise<Ventana> => {
     const yo = quien(staffId)
@@ -488,8 +487,7 @@ describe('Encargos: dos a la vez', () => {
       expect(await segunLaBase(e.id)).toMatchObject({ recibido: 1000, perdonado: primero === 'perdonar' ? 700 : 0, falta: 0 })
 
       await prisma.$executeRaw`UPDATE "Order" SET "updatedAt" = now() - interval '1 day' WHERE "venueId" = ${m.v}`
-      const todos = await prisma.$queryRawUnsafe<CandidatoDelVigilante[]>(buildWatchdogSql().casos)
-      await abrirCasosDelVigilante(todos.filter(c => c.venue_id === m.v))
+      await abrirCasosDelVigilante(await delVigilante(m.v))
       const casos = await prisma.moneyAnomaly.findMany({ where: { venueId: m.v } })
       expect(casos.map(c => c.category)).toEqual(primero === 'perdonar' ? ['WATCHDOG_OVERPAYMENT'] : [])
     },
@@ -538,13 +536,15 @@ describe('Encargos: dos a la vez', () => {
     for (const cierraPrimero of [true, false]) {
       const m = await mundo()
       const e = await encargo(m, hacer => hacer(abona(300, 'CASH')))
-      const cierra = () => closeSession({ venueId: m.v, staffId: otra, sessionId: m.sesion, actualAmount: 800 })
+      const cierra = () =>
+        closeSession({ venueId: m.v, staffId: otra, staffName: 'Persona Prueba', sessionId: m.sesion, actualAmount: 800 })
       const mueve = accion(await ventana(m, e, una))
       const tapar = async (tx: Prisma.TransactionClient) => {
         await suFila(e)(tx)
         await tx.$queryRaw`SELECT 1 FROM "CashDrawerSession" WHERE id = ${m.sesion} FOR UPDATE`
       }
-      const rs = await formadas(mirador, tapar, ...(cierraPrimero ? [cierra, mueve] : [mueve, cierra]))
+      const [primero, segundo] = cierraPrimero ? [cierra, mueve] : [mueve, cierra]
+      const rs = await formadas(mirador, tapar, primero, segundo)
       expect(rs.map(contesta)).toEqual(['sí', 'sí'])
       expect(await loQueNoCuadra(m.v)).toEqual([])
       const [corte] = await prisma.$queryRaw<[{ firmado: number; suma: number }]>`

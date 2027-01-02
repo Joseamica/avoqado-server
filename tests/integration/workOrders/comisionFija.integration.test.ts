@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 import { createCommissionForPayment, createRefundCommission } from '@/services/dashboard/commission/commission-calculation.service'
+import * as comisiones from '@/services/dashboard/commission/commission-calculation.service'
 import { reemplazarEsquema } from '@/services/dashboard/commission/reemplazarEsquema'
 import { createManualPayment } from '@/services/dashboard/manualPayment.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
@@ -151,6 +152,68 @@ describe('Encargos: la comisión de importe fijo', () => {
   const delEncargo = async (id: string) => ganan(await suyas(id))
   /** A media historia, sin guardar lo que siga en la cola. */
   const hastaAqui = async (id: string) => llevan(await suyas(id))
+
+  describe('si algo falla justo al calcularla', () => {
+    /** Antes de calcular la primera, pasa esto. */
+    const alCalcular = (pasa: () => Promise<unknown>) => {
+      const calcular = comisiones.freezePaymentCommissionInTx
+      return jest.spyOn(comisiones, 'freezePaymentCommissionInTx').mockImplementationOnce(async (...a) => {
+        await pasa()
+        return calcular(...a)
+      })
+    }
+    afterEach(() => jest.restoreAllMocks())
+    const porRevisar = async (orderIds: string[]) =>
+      prisma.paymentEffect.count({ where: { orderId: { in: orderIds }, dedupeKey: { endsWith: ':policy-error:v1' } } })
+    /** Otra persona guarda algo en la ficha de quien cobra: la base ya no deja seguir con lo que este cobro leyó. */
+    const guardanSuFicha = () =>
+      prisma.staffVenue.updateMany({ where: { venueId: v, staffId: quienes.ana }, data: { posStaffId: randomUUID() } })
+
+    it('choca con otro que guarda a la vez: se repite el abono entero, queda uno solo y su comisión se paga', async () => {
+      await esquema()
+      const id = await encargo()
+      const calcular = alCalcular(guardanSuFicha)
+      await abono(id, 'ana', 1000)
+      expect(calcular).toHaveBeenCalledTimes(2)
+      const suya = await suyas(id)
+      expect([await porRevisar(suya), await prisma.payment.count({ where: { orderId: { in: suya } } })]).toEqual([0, 1])
+      expect(await delEncargo(id)).toEqual({ ana: 50 })
+    })
+
+    it('un pago del panel sin llave no se repite solo: se guarda, y la comisión queda por revisar', async () => {
+      await esquema()
+      const id = await encargo()
+      await abono(id, 'ana', 300)
+      const [orderId] = await suyas(id)
+      alCalcular(guardanSuFicha)
+      await createManualPayment(v, quienes.ana, { orderId, amount: '700', method: 'BANK_TRANSFER', source: 'OTHER' } as never)
+      expect([await porRevisar([orderId]), await falta(id)]).toEqual([1, 0])
+    })
+
+    it.each([
+      ['la ficha de quien cobra está ocupada', 'candado'],
+      ['la regla está mal puesta', 'regla'],
+    ])('%s: el abono se guarda igual, y la comisión queda por revisar', async (_que, cual) => {
+      await esquema()
+      const id = await encargo()
+      let soltar = () => {}
+      let ocupada: Promise<unknown> = Promise.resolve()
+      alCalcular(async () => {
+        if (cual === 'regla') throw new Error('La regla está mal puesta')
+        await new Promise<void>(tomada => {
+          ocupada = prisma.$transaction(async tx => {
+            await tx.$queryRaw`SELECT 1 FROM "StaffVenue" WHERE "venueId" = ${v} AND "staffId" = ${quienes.ana} FOR UPDATE`
+            tomada()
+            await new Promise<void>(r => (soltar = r))
+          })
+        })
+      })
+      await abono(id, 'ana', 1000)
+      soltar()
+      await ocupada
+      expect([await porRevisar(await suyas(id)), await falta(id)]).toEqual([1, 0])
+    })
+  })
 
   describe('la gana el cobro que deja pagada la cuenta principal', () => {
     it('tres abonos: nada, nada y $50; y lo vendido de cada uno se sigue contando', async () => {

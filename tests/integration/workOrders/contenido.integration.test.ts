@@ -1,5 +1,4 @@
 import { Prisma, type Order, type WorkOrder } from '@prisma/client'
-import { buildWatchdogSql } from '@/jobs/money-integrity-watchdog.job'
 import { getIncomeStatement } from '@/services/dashboard/accounting.dashboard.service'
 import { listarDescuentosAplicados } from '@/services/dashboard/descuentosAplicados.service'
 import { createManualPayment } from '@/services/dashboard/manualPayment.service'
@@ -23,6 +22,7 @@ import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { cruzar } from '../../__helpers__/candadosDePostgres'
 import { DESDE_ENCARGOS, alta, borrador, cuentaDeEncargo, escenarioDeEncargos, mover, pieza } from '../../__helpers__/encargos'
+import { delVigilante } from '../../__helpers__/vigilante'
 import { limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
@@ -511,10 +511,7 @@ describe('Encargos: el contenido de la cuenta', () => {
       return { e, cuenta }
     }
     const enCero = (e: WorkOrder) => con(e, (tx, tomado, abierta) => dejarEnCeroEnTx(tx, tomado, abierta!, 'Encargo cancelado'))
-    const sobrepagos = async (orderId: string) =>
-      (await prisma.$queryRawUnsafe<{ check: string; order_id: string }[]>(buildWatchdogSql().casos)).filter(f =>
-        Object.values(f).includes(orderId),
-      )
+    const sobrepagos = async (orderId: string) => (await delVigilante(v)).filter(c => c.order_id === orderId)
 
     it('`REFUNDED`, sin deber nada, un renglón de $0 con la tasa del encargo y sin `COMPLETED`', async () => {
       const { e, cuenta } = await devuelto({ ivaTratamiento: 'IVA_8' })

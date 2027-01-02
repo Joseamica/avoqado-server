@@ -538,7 +538,7 @@ export async function createOrderFromReservation(
       input.createdByStaffId ?? undefined,
     )
     const { enqueuePaymentCommissionInTx } = await import('@/services/tpv/paymentEffects.service')
-    await enqueuePaymentCommissionInTx(tx, pago.id)
+    await enqueuePaymentCommissionInTx(tx, pago.id, undefined, { seRepite: true })
     const deposito = reservation.depositAmount!
     await tx.activityLog.create({
       data: {
